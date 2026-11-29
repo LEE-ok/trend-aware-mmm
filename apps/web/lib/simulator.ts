@@ -3,12 +3,16 @@ export const CHANNEL_IDS = ["DM", "SO", "VIDTR", "VIDDIG", "SEM"] as const;
 export type Preset = "s0" | "bounded";
 export type SimulatorChannel = {
   id: string;
+  label?: string;
   s0: string;
   bounded: string;
   minUnits: number;
   maxUnits: number;
 };
 export type SimulatorConfig = {
+  datasetId?: string;
+  datasetName?: string;
+  currency?: string;
   budget: string;
   weeks: number;
   channels: SimulatorChannel[];
@@ -98,7 +102,7 @@ export const signedUsd = (cents: bigint) => `${cents > ZERO ? "+" : ""}${usd(cen
  * Ties use document channel order. Share values never change.
  */
 export function allocateCents(budget: bigint, shares: number[]): bigint[] {
-  if (budget <= ZERO || shares.length !== 5 || shares.some(value => !Number.isInteger(value) || value < 0 || value > 10000)) {
+  if (budget <= ZERO || shares.length === 0 || shares.some(value => !Number.isInteger(value) || value < 0 || value > 10000)) {
     throw new Error("Invalid arithmetic allocation input");
   }
   const products = shares.map(value => budget * BigInt(value));

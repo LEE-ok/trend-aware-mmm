@@ -9,7 +9,20 @@ export const metadata: Metadata = { title: "분석 방법론" };
 export default function MethodologyPage() {
   const sources = ["data-contract.md", "eda.md", "priors.md", "bayes-run.md", "trends.md", "trend-compare.md", "scenario.md", "scenario-results.md", "optimization.md"];
   return <div className="mx-auto max-w-6xl space-y-7">
-    <AnalysisHeading english="Methodology" title="분석 방법론">과거 미국 리테일 데이터로 광고비와 매출의 관계를 분석하고, 동일 예산 아래 재배분 방향과 불확실성을 비교합니다. 실제 집행 성과를 검증한 실험은 아닙니다.</AnalysisHeading>
+    <AnalysisHeading english="Help & Model Information" title="사용 가이드 및 분석 방법론">예산 설계 도구의 사용법과 Demo 데이터의 분석 근거·출처·적용 한계를 확인합니다.</AnalysisHeading>
+    <section id="simulator-guide" className="rounded-xl border border-blue-100 bg-white p-6 text-sm leading-7 text-slate-600">
+      <h2 className="mb-3 text-lg font-bold text-slate-900">Budget Simulator 사용 가이드</h2>
+      <ol className="list-decimal space-y-2 pl-5">
+        <li>총예산을 입력하고 채널별 비중 또는 금액을 편집하세요. 직접 입력은 Enter 또는 포커스 이동으로 적용합니다. 초기 Demo는 5개 채널·USD·13주 설정입니다.</li>
+        <li>Auto Balance는 편집한 채널과 잠긴 채널을 유지하며, 나머지 채널의 최소·최대 범위 안에서 100%를 만듭니다. 최소 비중을 먼저 확보하고 남은 비중을 기존 비중에 비례해 배분합니다. 비중이 모두 0이면 균등 배분합니다. 조건을 만족할 수 없으면 변경을 적용하지 않습니다.</li>
+        <li>Channel Lock은 금액이 아닌 비중을 고정합니다. 총예산을 변경하면 잠긴 채널의 금액도 변합니다. 프리셋은 잠긴 비중과 충돌하면 적용하지 않습니다. 초기화는 잠금까지 해제하고 새 배분안을 시작합니다.</li>
+        <li>Demo 추천안은 기존 분석의 참고 비중이며 새 최적화 결과가 아닙니다. 합계 99.9%를 보존해 불러오며, 100% 보정은 사용자 배분으로 별도 적용합니다. 다른 총예산에서 같은 비중을 사용해도 관측 지출 범위 준수를 보장하지 않습니다.</li>
+        <li>채널 금액 입력은 가장 가까운 0.01% 비중으로 변환되므로 표시 금액이 입력과 다를 수 있습니다. 센트 잔여분은 최대잔여법으로 배분합니다. 기존안 비교는 같은 총예산에 기존 비중을 적용하며 과거 실제 집행액과의 차이가 아닙니다.</li>
+        <li>배분안은 이 브라우저에 저장합니다. 이름을 바꿔 저장해도 불러온 배분안은 갱신됩니다. 별도 배분안은 초기화 후 작성하세요. 저장 공간이 차단되거나 데이터가 손상된 경우 오류를 알립니다. CSV에는 입력·배분·제약 상태만 포함하며 새 매출 예측은 없습니다.</li>
+      </ol>
+      <p className="mt-4">예산 산술과 운영 범위 검사만 제공하며 사용자 배분안의 예상 매출·ROAS·불확실성은 계산하지 않습니다. CSV 업로드·신규 최적화·사용자 시나리오 비교·모델 기반 효율과 반응곡선은 후속 개발 대상입니다.</p>
+      <Link href="/" className="mt-3 inline-flex font-semibold text-blue-700 underline">예산 설계로 돌아가기 →</Link>
+    </section>
     <SourceLabel>모델 결과: document_recorded · 2026-10-12 확정런 · 현재 trace 미확보</SourceLabel>
     <div className="grid gap-4 sm:grid-cols-3">
       <Metric label="분석 대상" value={`${d.summary.weeks}주`} note={`${periodLabel} · 미국 리테일 · 주간 USD`} />
@@ -60,6 +73,7 @@ export default function MethodologyPage() {
       <Link href="/optimization/" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-teal-800 underline">배분·paired 증분과 불확실성 보기 →</Link>
     </Panel>
     <Panel title="출처 구분과 확인된 차이" note="CSV 재집계와 문서 기록값을 구분합니다. 현재 웹에서 모델 재학습·추정은 수행하지 않습니다.">
+      <p className="mb-4 text-sm leading-7 text-slate-600">집계 생성 시 원본 CSV는 확보했지만 Bayesian trace·완전한 모델 요약·트렌드 CSV·시나리오 원본 산출물 JSON·최적화 원본 산출물은 미확보 상태였습니다. 웹의 문서 기록 JSON은 모델 원본 산출물이 아닙니다. 이 상태를 새 모델 결과의 검증 근거로 사용하지 않습니다.</p>
       <DataTable caption="웹 데이터의 출처·검증 범위" headings={["데이터", "출처 표식", "검증 범위"]} rows={[
         ["원본 주간 CSV 입력값", "과거 관측 기록으로 사용하는 입력", "원본 행은 비공개 · 실제 수집·가공 경위는 별도 미확인"],
         ["Overview·EDA 집계", "csv_computed", "원본 해시·기술통계·상관계수 재계산"],

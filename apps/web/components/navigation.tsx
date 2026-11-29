@@ -1,99 +1,26 @@
 "use client";
-
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
-import { getPage, navigation } from "@/lib/navigation";
-
-function NavigationLinks({ onNavigate }: { onNavigate?: () => void }) {
-  const pathname = usePathname();
-  const current = getPage(pathname);
-
-  return navigation.map((page) => {
-    const active = current?.href === page.href;
-    return (
-      <Link
-        key={page.href}
-        href={page.href}
-        aria-current={active ? "page" : undefined}
-        onClick={onNavigate}
-        className={`group flex min-h-14 items-center justify-between rounded-lg border px-4 py-3 text-sm ${active ? "border-teal-200 bg-teal-50 font-semibold text-teal-900" : "border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`}
-      >
-        <span>{page.label}</span>
-        <span className={`text-[11px] ${active ? "text-teal-700" : "text-slate-500"}`} lang="en">{page.english}</span>
-      </Link>
-    );
-  });
+import { navigation, getPage } from "@/lib/navigation";
+const paths: Record<string, string> = {
+  sliders: "M4 7h16M4 17h16M8 4v6M16 14v6", spark: "m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z",
+  layers: "m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5", chart: "M4 3v17h17M8 16v-5M13 16V7M18 16v-8",
+  data: "M4 5h16v15H4V5Zm0 5h16M9 5v15M15 5v15", report: "M6 3h9l4 4v14H6V3Zm9 0v5h4M9 12h7M9 16h5", help: "M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3M12 17h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+};
+export function NavIcon({ name }: { name: string }) { return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] ?? paths.sliders} /></svg>; }
+function Brand() { return <Link href="/" className="brand" aria-label="Budget Studio 홈"><span className="brand-mark" aria-hidden="true"><NavIcon name="sliders" /></span><span>Budget<span className="brand-light">Studio</span><small>MARKETING WORKSPACE</small></span></Link>; }
+function Links({ close }: { close?: () => void }) {
+  const current = getPage(usePathname());
+  return navigation.map(item => item.available ? <Link key={item.href} href={item.href} onClick={close} aria-current={current?.href === item.href ? "page" : undefined} className="nav-link"><NavIcon name={item.icon} /><span>{item.label}</span>{item.english === "Demo 분석" ? <small>Demo</small> : null}</Link> : <div key={item.href} className="nav-link nav-pending" aria-disabled="true"><NavIcon name={item.icon} /><span>{item.label}</span><small>준비 중</small></div>);
 }
-
-function Brand() {
-  return (
-    <Link href="/" aria-label="Trend-aware MMM 분석 개요" className="inline-flex items-center gap-3 rounded-md">
-      <span aria-hidden="true" className="grid size-10 place-items-center rounded-xl bg-teal-900 text-sm font-bold tracking-tight text-white">tm.</span>
-      <span>
-        <span className="block text-sm font-bold tracking-tight text-slate-950" lang="en">Trend-aware MMM</span>
-        <span className="mt-0.5 block text-[11px] text-slate-500">마케팅 예산 분석</span>
-      </span>
-    </Link>
-  );
-}
-
 export function DashboardNavigation() {
-  const pathname = usePathname();
-  const current = getPage(pathname);
+  const current = getPage(usePathname());
   const [open, setOpen] = useState(false);
-  const toggleRef = useRef<HTMLButtonElement>(null);
-
-  return (
-    <>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-72 flex-col border-r border-slate-200 bg-white px-5 py-8 lg:flex">
-        <div className="px-3"><Brand /></div>
-        <p className="mb-3 mt-12 px-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500" lang="en">Workspace</p>
-        <nav aria-label="주 메뉴" className="space-y-1"><NavigationLinks /></nav>
-        <div className="mt-auto border-t border-slate-200 px-4 pt-6">
-          <p className="text-xs font-medium text-slate-700">분석의 근거를 함께 봅니다.</p>
-          <p className="mt-2 text-xs leading-5 text-slate-500">데이터와 모델의 가정, 결과의 한계를<br />명확하게 전달하는 대시보드</p>
-        </div>
-      </aside>
-
-      <header className="border-b border-slate-200 bg-white lg:ml-72">
-        <div className="flex min-h-20 items-center justify-between gap-4 px-5 sm:px-8 lg:px-12">
-          <div className="lg:hidden"><Brand /></div>
-          <div className="hidden items-center gap-3 text-sm lg:flex">
-            <span className="text-slate-500">분석 워크스페이스</span>
-            <span aria-hidden="true" className="text-slate-300">/</span>
-            <span className="font-medium text-slate-800">{current?.label ?? "페이지 안내"}</span>
-          </div>
-          <span className="hidden rounded-full border border-slate-200 px-3 py-1.5 text-xs text-slate-600 sm:inline-flex">Bayesian MMM</span>
-          <button
-            ref={toggleRef}
-            type="button"
-            aria-expanded={open}
-            aria-controls="mobile-navigation"
-            aria-label={open ? "메뉴 닫기" : "메뉴 열기"}
-            onClick={() => setOpen(!open)}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 lg:hidden"
-          >
-            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-              {open ? <path d="m6 6 12 12M6 18 18 6" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
-            </svg>
-          </button>
-        </div>
-        <nav
-          id="mobile-navigation"
-          aria-label="모바일 주 메뉴"
-          hidden={!open}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              setOpen(false);
-              toggleRef.current?.focus();
-            }
-          }}
-          className="border-t border-slate-200 p-4 lg:hidden"
-        >
-          <NavigationLinks onNavigate={() => setOpen(false)} />
-        </nav>
-      </header>
-    </>
-  );
+  const toggle = useRef<HTMLButtonElement>(null);
+  return <>
+    <aside className="workspace-sidebar"><Brand /><p className="nav-section">WORKSPACE</p><nav aria-label="주 메뉴"><Links /></nav><div className="sidebar-footer"><span className="workspace-avatar">D</span><div><strong>Demo workspace</strong><small>이 브라우저에 배분안 저장</small></div><span className="local-dot" /></div></aside>
+    <header className="workspace-header"><div className="header-location"><button ref={toggle} type="button" className="mobile-toggle" aria-label={open ? "메뉴 닫기" : "메뉴 열기"} aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(!open)}><NavIcon name="sliders" /></button><span className="header-workspace">Workspace <span>/</span></span><strong>{current?.label ?? "Budget Studio"}</strong></div><div className="header-meta"><span className="demo-badge">Demo</span><span>Retail Media</span><span className="header-divider" /><span>로컬 작업 공간</span></div></header>
+    <nav id="mobile-navigation" className="mobile-navigation" aria-label="모바일 주 메뉴" hidden={!open} onKeyDown={event => { if (event.key === "Escape") { setOpen(false); toggle.current?.focus(); } }}><Links close={() => setOpen(false)} /></nav>
+  </>;
 }

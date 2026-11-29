@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build && node scripts/normalize-static-export.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . --max-warnings=0"
+    "lint": "eslint . --max-warnings=0",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test scripts/test_simulator.mjs scripts/test_budget_workspace.mjs"
   },
   "dependencies": {
     "next": "16.4.5",

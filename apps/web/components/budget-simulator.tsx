@@ -1,102 +1,130 @@
 "use client";
-
+import Link from "next/link";
 import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { DataTable, Metric, Panel } from "@/components/analysis-ui";
-import { evaluateAllocation, initialInputs, parseShare, presetInputs, shareText, signedShareText, signedUsd, usd, type Preset, type SimulatorConfig } from "@/lib/simulator";
-
-const inputClass = "mt-2 w-full min-w-0 rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 aria-invalid:border-red-600";
-const buttonClass = "min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { evaluateAllocation, initialInputs, parseShare, presetInputs, shareText, type SimulatorConfig } from "@/lib/simulator";
+import { balanceAllocation } from "@/lib/allocation-balance";
+import { compatiblePlan, decodePlans, STORAGE_KEY, type SavedPlan } from "@/lib/scenario-storage";
+import { allocationCsv, decimalCents } from "@/lib/export-csv";
+import { ChannelAllocationRow } from "@/components/simulator/channel-allocation-row";
 
 export function BudgetSimulator({ config }: { config: SimulatorConfig }) {
   const [inputs, setInputs] = useState(() => initialInputs(config));
-  const [preset, setPreset] = useState<Preset | "custom">("s0");
-  const [notice, setNotice] = useState("S0 기존 배분으로 시작합니다.");
+  const [locked, setLocked] = useState(() => config.channels.map(() => false));
+  const [auto, setAuto] = useState(true);
+  const [name, setName] = useState("새 미디어 플랜");
+  const [notice, setNotice] = useState("채널별 예산을 조정해 나만의 배분안을 만들어 보세요.");
+  const [noticeError, setNoticeError] = useState(false);
+  const [plans, setPlans] = useState<SavedPlan[]>([]);
+  const [showPlans, setShowPlans] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [savedFingerprint, setSavedFingerprint] = useState("");
+  const [revision, setRevision] = useState(0);
+  const currency = config.currency ?? "USD";
   const result = evaluateAllocation(config, inputs.budget, inputs.shares);
-  const loadPreset = (next: Preset) => {
-    setInputs(previous => ({ ...previous, shares: presetInputs(config, next) }));
-    setPreset(next);
-    setNotice(next === "s0" ? "S0 기존 비중을 불러왔습니다. 총예산은 유지됩니다." : "trend + 운영 경계의 문서 반올림 비중을 불러왔습니다. 합계는 99.9%이며 총예산은 유지됩니다.");
+  const fingerprint = JSON.stringify({ inputs, locked, auto, name });
+  const money = (value: bigint | null) => value === null ? "—" : decimalCents(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const signed = (v: bigint) => (v > BigInt(0) ? "+" : "") + money(v);
+  const inform = (message: string, error = false) => { setNotice(message); setNoticeError(error); };
+  const units = () => {
+    const parsed = inputs.shares.map(value => parseShare(value).units);
+    return parsed.some(v => v === null) ? null : parsed as number[];
   };
-  const reset = () => {
-    setInputs(initialInputs(config));
-    setPreset("s0");
-    setNotice("초기 S0 비중과 기본 총예산으로 초기화했습니다.");
+  const commit = (index: number, share: string) => {
+    if (locked[index]) { inform("잠긴 채널은 비중을 변경할 수 없습니다.", true); return false; }
+    if (!auto) {
+      setInputs(previous => ({ ...previous, shares: previous.shares.map((v, i) => i === index ? share : v) }));
+      inform("입력 비중을 적용했습니다. 합계와 운영 범위를 확인하세요."); return true;
+    }
+    const current = units(), next = parseShare(share).units;
+    if (!current || next === null) { inform("자동 배분 전에 유효한 비중을 입력하세요.", true); return false; }
+    const balanced = balanceAllocation(current, config.channels, locked, { index, units: next });
+    if (!balanced.ok) { inform(balanced.error, true); return false; }
+    setInputs(previous => ({ ...previous, shares: balanced.units.map(shareText) }));
+    inform(config.channels[index].id + " 변경을 적용하고 잠기지 않은 채널의 비중을 조정했습니다."); return true;
   };
-  const chart = config.channels.map((channel, i) => ({ channel: channel.id, s0: Number(channel.s0), draft: result.shares[i].units === null ? null : result.units[i] / 100 }));
-
-  return <div className="space-y-6">
-    <Panel title="배분안 입력" note="분석 기간은 13주로 고정됩니다. 총예산과 비중을 바꿔도 모델 예측은 실행되지 않습니다.">
-      <div className="grid gap-5 sm:grid-cols-2">
-        <div>
-          <label htmlFor="simulator-budget" className="text-sm font-semibold text-slate-800">총 광고예산 (USD)</label>
-          <input id="simulator-budget" type="text" inputMode="decimal" autoComplete="off" maxLength={32} value={inputs.budget} onChange={event => setInputs(previous => ({ ...previous, budget: event.target.value }))} aria-invalid={!!result.budget.error} aria-describedby="budget-help budget-error" className={inputClass} />
-          <p id="budget-help" className="mt-2 text-xs leading-6 text-slate-500">쉼표 없이 입력 · 소수 둘째 자리까지 · 기본값 16,200,000 USD는 문서 근사값입니다.</p>
-          <p id="budget-error" className="mt-1 text-xs leading-6 text-red-800">{result.budget.error}</p>
-        </div>
-        <div className="rounded-xl bg-slate-50 p-4 text-sm leading-7 text-slate-600">
-          <p className="font-semibold text-slate-900">기간: {config.weeks}주 · 단순 예산 산술 계산</p>
-          <p>S0 비교 금액은 사용자가 입력한 동일 총예산에 기존 비중을 적용합니다. 과거 실제 집행액과의 차이를 뜻하지 않습니다.</p>
-        </div>
-      </div>
-      <div className="mt-6 border-t border-slate-200 pt-5">
-        <p id="preset-help" className="mb-3 text-xs leading-6 text-slate-600">프리셋은 편집 중인 채널 비중을 교체합니다. 총예산은 유지되며, Reset은 총예산도 기본값으로 복원합니다.</p>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="배분 프리셋" aria-describedby="preset-help">
-          <button type="button" className={buttonClass} onClick={() => loadPreset("s0")}>S0 기존 배분 불러오기</button>
-          <button type="button" className={buttonClass} onClick={() => loadPreset("bounded")}>trend + 운영 경계 불러오기</button>
-          <button type="button" className={buttonClass} onClick={reset}>Reset · 초기 S0 복원</button>
-        </div>
-        <p className="mt-3 text-xs leading-6 text-slate-600" role="status">{notice}</p>
-        <p className="mt-2 text-xs leading-6 text-amber-900">운영 경계 프리셋은 문서 반올림값으로 합계 99.9%입니다. 정확한 내부 배분값이 없어 자동 정규화나 특정 채널의 0.1%p 추가를 하지 않습니다. 사용자가 직접 보정해야 합니다.</p>
-        <p className="mt-2 text-xs text-slate-500">현재 배분: {preset === "custom" ? "사용자 편집안" : preset === "bounded" ? "trend + 운영 경계 · 문서 반올림값" : "S0 기존 배분"}</p>
-      </div>
-      <p id="share-help" className="mb-4 mt-6 text-xs leading-6 text-slate-600">각 비중은 0~100%, 소수 둘째 자리까지 입력할 수 있습니다. 운영 제약은 입력 범위와 별도로 검사합니다.</p>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {config.channels.map((channel, i) => <div key={channel.id} className="min-w-0 rounded-xl border border-slate-200 p-4">
-          <label htmlFor={`share-${channel.id}`} className="text-sm font-semibold text-slate-800">{channel.id} 비중 (%)</label>
-          <input id={`share-${channel.id}`} type="text" inputMode="decimal" autoComplete="off" maxLength={32} className={inputClass} value={inputs.shares[i]} onChange={event => {
-            setInputs(previous => ({ ...previous, shares: previous.shares.map((value, index) => i === index ? event.target.value : value) }));
-            setPreset("custom");
-          }} aria-invalid={!!result.shares[i].error} aria-describedby={`share-help share-error-${channel.id} constraint-${channel.id}`} />
-          <p id={`share-error-${channel.id}`} className="mt-2 text-xs leading-6 text-red-800">{result.shares[i].error}</p>
-          <p id={`constraint-${channel.id}`} className={`mt-2 text-xs leading-6 ${result.constraints[i].valid ? "text-teal-800" : "font-semibold text-amber-900"}`}>{result.constraints[i].valid ? `운영 범위 ${shareText(channel.minUnits)}~${shareText(channel.maxUnits)}% · 충족` : result.constraints[i].message}</p>
-        </div>)}
-      </div>
-    </Panel>
-
-    <div className="grid gap-4 sm:grid-cols-3" aria-live="polite" aria-atomic="true">
-      <Metric label="비중 합계" value={result.sumUnits === null ? "입력 확인 필요" : `${shareText(result.sumUnits)}%`} note={result.sumUnits === null ? "유효하지 않은 비중을 수정하세요." : `100%와의 차이 ${signedShareText(result.sumUnits - 10000)}%p`} />
-      <Metric label="채널 배분 금액 합계" value={result.allocated === null ? "계산 보류" : usd(result.allocated)} note="입력 비중을 그대로 적용 · 자동 정규화 없음" />
-      <Metric label="총예산 대비 배분 차액" value={result.budgetDifference === null ? "계산 보류" : signedUsd(result.budgetDifference)} note="음수는 미배분, 양수는 초과 배분 · 0이면 금액 일치" />
+  const balance = (turnOn = false) => {
+    const current = units();
+    if (!current) { inform("잘못된 비중을 수정한 뒤 자동 배분을 실행하세요.", true); return; }
+    const balanced = balanceAllocation(current, config.channels, locked);
+    if (!balanced.ok) { inform(balanced.error, true); return; }
+    setInputs(previous => ({ ...previous, shares: balanced.units.map(shareText) }));
+    if (turnOn) setAuto(true);
+    setRevision(v => v + 1);
+    inform("잠금과 운영 범위를 유지하며 비중 합계를 100%로 맞췄습니다.");
+  };
+  const preset = (kind: "s0" | "bounded") => {
+    const next = presetInputs(config, kind);
+    if (locked.some((v, i) => v && parseShare(next[i]).units !== parseShare(inputs.shares[i]).units)) { inform("프리셋이 잠긴 채널의 비중을 변경합니다. 해당 잠금을 해제한 뒤 적용하세요.", true); return; }
+    setInputs(previous => ({ ...previous, shares: next }));
+    setRevision(v => v + 1);
+    if (kind === "bounded") { setAuto(false); inform("Demo 추천안을 불러왔습니다. 원래 비중 합계는 99.9%입니다. ‘100%로 맞추기’를 실행하면 사용자 배분안으로 보정됩니다."); }
+    else inform("동일 총예산에 Demo 기존 비중을 적용했습니다.");
+  };
+  const reset = () => { setInputs(initialInputs(config)); setLocked(config.channels.map(() => false)); setAuto(true); setSelectedId(null); setSavedFingerprint(""); setName("새 미디어 플랜"); setRevision(v => v + 1); inform("초기 예산과 기존 비중으로 새 배분안을 시작합니다."); };
+  const openPlans = () => {
+    try { setPlans(decodePlans(localStorage.getItem(STORAGE_KEY))); setShowPlans(!showPlans); }
+    catch { inform("저장소를 읽을 수 없습니다. 브라우저 저장 권한 또는 저장 데이터 형식을 확인하세요.", true); }
+  };
+  const save = () => {
+    if (!name.trim()) { inform("배분안 이름을 입력하세요.", true); return; }
+    if (!result.amounts) { inform("잘못된 예산·비중을 수정한 뒤 저장하세요.", true); return; }
+    try {
+      const existing = decodePlans(localStorage.getItem(STORAGE_KEY));
+      const plan: SavedPlan = { version: 1, id: selectedId ?? crypto.randomUUID(), name: name.trim(), datasetId: config.datasetId ?? "", currency, weeks: config.weeks, channelIds: config.channels.map(c => c.id), budget: inputs.budget, shares: [...inputs.shares], locked: [...locked], autoBalance: auto, savedAt: new Date().toISOString() };
+      if (!existing.some(p => p.id === plan.id) && existing.length >= 100) { inform("이 브라우저에는 최대 100개 배분안을 저장할 수 있습니다.", true); return; }
+      const next = [plan, ...existing.filter(p => p.id !== plan.id)];
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setPlans(next); setSelectedId(plan.id); setName(plan.name);
+      setSavedFingerprint(JSON.stringify({ inputs, locked, auto, name: plan.name }));
+      inform(result.ready ? "배분안을 이 브라우저에 저장했습니다." : "제약 또는 합계 확인이 필요한 초안으로 저장했습니다.");
+    } catch { inform("배분안을 저장하지 못했습니다. 저장 공간이나 브라우저 권한을 확인하세요. CSV로 별도 보관할 수 있습니다.", true); }
+  };
+  const restore = (plan: SavedPlan) => {
+    if (!compatiblePlan(plan, config)) { inform("데이터셋·통화·기간·채널 구성이 달라 불러올 수 없습니다.", true); return; }
+    const check = evaluateAllocation(config, plan.budget, plan.shares);
+    if (!check.amounts || (plan.autoBalance && !check.ready)) { inform("저장된 배분안의 입력값 또는 자동 배분 설정이 유효하지 않습니다.", true); return; }
+    const next = { budget: plan.budget, shares: [...plan.shares] };
+    setInputs(next); setLocked([...plan.locked]); setAuto(plan.autoBalance); setName(plan.name); setSelectedId(plan.id); setRevision(v => v + 1);
+    setSavedFingerprint(JSON.stringify({ inputs: next, locked: plan.locked, auto: plan.autoBalance, name: plan.name }));
+    setShowPlans(false); inform("저장된 예산·비중·잠금·자동 배분 설정을 복원했습니다.");
+  };
+  const download = () => {
+    try {
+      const csv = allocationCsv(config, name, inputs.budget, inputs.shares, locked);
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = "budget-plan-" + new Date().toISOString().slice(0, 10) + ".csv";
+      document.body.appendChild(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      inform("입력값·비교 금액·제약 상태를 CSV로 내보냈습니다.");
+    } catch { inform("유효한 예산·비중을 입력한 뒤 다운로드하세요.", true); }
+  };
+  const changePct = (amount: bigint, baseline: bigint) => baseline === BigInt(0) ? "—" : (Number(amount - baseline) / Number(baseline) * 100).toFixed(1) + "%";
+  const chart = config.channels.map((c, i) => ({ name: c.id, baseline: Number(c.s0), draft: result.shares[i].units === null ? null : result.units[i] / 100 }));
+  const violations = result.constraints.filter(c => !c.valid).length;
+  const delta = result.budgetDifference;
+  return <div className="budget-workspace">
+    <section className="simulator-heading"><div><p className="eyebrow">PLAN YOUR NEXT MOVE</p><h1>Budget Simulator<span className="demo-badge">Demo</span></h1><p className="page-subtitle">예산은 명확하게. 채널 배분은 유연하게.</p></div><div className="heading-actions"><button type="button" className="btn" onClick={openPlans}>불러오기</button><button type="button" className="btn" onClick={download}>CSV 내보내기 <span aria-hidden="true">↗</span></button><button type="button" className="btn btn-primary" onClick={save}>배분안 저장</button></div></section>
+    <div className="plan-toolbar"><div className="plan-name"><label htmlFor="plan-name" className="sr-only">배분안 이름</label><input id="plan-name" value={name} maxLength={80} onChange={e => setName(e.target.value)} /><span className="save-state">{savedFingerprint && fingerprint === savedFingerprint ? "저장됨" : "저장 전"}</span></div><div className="dataset-context"><span className="dataset-dot" />{config.datasetName ?? "Demo Dataset"}<span>·</span>{currency}<span>·</span>{config.weeks}주<Link href="/methodology/#simulator-guide" aria-label="시뮬레이터 사용 가이드">ⓘ</Link></div></div>
+    {showPlans ? <section className="saved-plans" aria-label="저장된 배분안"><div className="section-title"><h2>저장된 배분안</h2><button type="button" className="text-button" onClick={() => setShowPlans(false)}>닫기</button></div><p>이 브라우저에만 저장됩니다. 다른 기기에서 사용하려면 CSV로 별도 보관하세요.</p>{plans.length ? <ul>{plans.map(plan => <li key={plan.id}><div><strong>{plan.name}</strong><small>{plan.currency} · {plan.weeks}주 · {new Date(plan.savedAt).toLocaleString("ko-KR")}</small></div><button type="button" className="btn" onClick={() => restore(plan)} aria-label={plan.name + " 불러오기"}>불러오기</button></li>)}</ul> : <p>아직 저장한 배분안이 없습니다.</p>}</section> : null}
+    <section className="kpi-strip" aria-label="예산 요약"><div><span>총 광고예산 <small>{currency}</small></span><strong>{money(result.budget.cents)}</strong><small>{config.weeks}주 계획 예산</small></div><div><span>배분 금액 <small>{currency}</small></span><strong>{money(result.allocated)}</strong><small>비중 합계 {result.sumUnits === null ? "입력 확인" : shareText(result.sumUnits) + "%"}</small></div><div className={delta !== null && delta !== BigInt(0) ? "kpi-warning" : ""}><span>{delta !== null && delta > BigInt(0) ? "초과 배분" : "미배분 금액"} <small>{currency}</small></span><strong>{money(delta === null ? null : delta < BigInt(0) ? -delta : delta)}</strong><small>{delta === BigInt(0) ? "전체 예산 배분 완료" : "비중 합계와 예산을 확인하세요"}</small></div><div><span>운영 범위</span><strong className={"status-value " + (result.ready ? "status-good" : "status-warning")}>{result.ready ? "검사 통과" : "확인 필요"}</strong><small>{violations ? violations + "개 채널 범위 확인" : "채널별 최소·최대 비중 검사"}</small></div></section>
+    <div className="simulator-grid">
+      <section className="editor-panel" aria-labelledby="allocation-title"><div className="section-title"><div><h2 id="allocation-title">채널 예산 설정</h2><p>슬라이더 또는 직접 입력으로 배분을 조정하세요.</p></div><button type="button" className="text-button" onClick={reset}>초기화</button></div>
+        <div className="budget-setting"><label htmlFor="simulator-budget">총 광고예산</label><div className="input-suffix"><span className="currency-prefix">{currency}</span><input id="simulator-budget" type="text" inputMode="decimal" value={inputs.budget} maxLength={32} onChange={e => setInputs(previous => ({ ...previous, budget: e.target.value }))} aria-invalid={!!result.budget.error} aria-describedby="budget-error" /></div><span className="period-tag">{config.weeks}주</span></div>
+        {result.budget.error ? <p id="budget-error" className="field-error">{result.budget.error}</p> : <p id="budget-error" className="budget-hint">총예산을 바꾸면 비중은 유지되고 채널별 금액이 변경됩니다.</p>}
+        <div className="allocation-tools"><label className="switch-label"><input type="checkbox" role="switch" checked={auto} onChange={e => e.target.checked ? balance(true) : (setAuto(false), inform("자동 배분을 껐습니다. 각 채널 비중을 독립적으로 편집할 수 있습니다."))} /><span className="switch-track" aria-hidden="true" />Auto Balance</label><button type="button" className="text-button" onClick={() => balance()}>100%로 맞추기</button><span className="lock-hint">잠금은 비중을 고정합니다</span></div>
+        <div className="channel-column-head" aria-hidden="true"><span>광고 채널</span><span>배분 조정</span><span>비중</span><span>채널 예산</span><span>잠금</span></div>
+        <div className="channel-list">{config.channels.map((channel, i) => <ChannelAllocationRow key={channel.id + "-" + revision} channel={channel} share={inputs.shares[i]} amount={result.amounts?.[i] ?? null} total={result.budget.cents} currency={currency} locked={locked[i]} warning={result.constraints[i].valid ? null : result.constraints[i].message} onCommit={share => commit(i, share)} onLock={() => { setLocked(previous => previous.map((v, index) => i === index ? !v : v)); inform(channel.id + (locked[i] ? " 비중 잠금을 해제했습니다." : " 비중을 고정했습니다. 총예산 변경 시 금액은 변합니다.")); }} />)}</div>
+        <div className="allocation-total"><span>합계</span><strong className={result.sumUnits === 10000 ? "" : "status-warning"}>{result.sumUnits === null ? "입력 확인" : shareText(result.sumUnits) + "%"}</strong><strong>{money(result.allocated)} <small>{currency}</small></strong></div>
+        <div className="preset-bar"><span>배분 시작점</span><button type="button" className="btn btn-small" onClick={() => preset("s0")}>기존안</button><button type="button" className="btn btn-small btn-demo" onClick={() => preset("bounded")}>Demo 추천안 적용</button></div>
+      </section>
+      <section className="comparison-panel" aria-labelledby="comparison-title"><div className="section-title"><div><h2 id="comparison-title">배분 비교</h2><p>동일 총예산 기준 · 채널별 비중</p></div><span className="chart-unit">%</span></div><div className="chart-legend"><span><i className="legend-base" />기존안</span><span><i className="legend-draft" />사용자 배분안</span></div>
+        {result.sumUnits === null ? <div className="chart-empty">유효한 비중을 입력하면 비교 차트가 표시됩니다.</div> : <div className="allocation-chart" role="img" aria-label="기존안과 사용자 배분안 채널별 비중 비교. 아래 상세 표에 동일 수치 제공."><ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 250 }}><BarChart data={chart} layout="vertical" margin={{ top: 4, right: 18, bottom: 0, left: 0 }} barGap={3}><CartesianGrid horizontal={false} stroke="#e8edf4" /><XAxis type="number" domain={[0, 100]} tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} unit="%" /><YAxis type="category" dataKey="name" width={55} tick={{ fontSize: 11, fill: "#475569" }} axisLine={false} tickLine={false} /><Tooltip formatter={value => Number(value).toFixed(2) + "%"} /><Bar dataKey="baseline" name="기존안" fill="#cbd5e1" radius={[0, 3, 3, 0]} barSize={9} isAnimationActive={false} /><Bar dataKey="draft" name="사용자 배분안" fill="#2563eb" radius={[0, 3, 3, 0]} barSize={9} isAnimationActive={false} /></BarChart></ResponsiveContainer></div>}
+        <div className="change-summary"><h3>기존안 대비 변경</h3>{config.channels.map((channel, i) => { const amount = result.amounts?.[i], baseline = result.baseline?.[i]; const difference = amount !== undefined && baseline !== undefined ? amount - baseline : null; return <div key={channel.id}><span>{channel.id}</span><strong>{difference === null ? "—" : signed(difference)}<small>{currency}</small></strong><span className={difference !== null && difference !== BigInt(0) ? "change-active" : ""}>{amount !== undefined && baseline !== undefined ? changePct(amount, baseline) : "—"}</span></div>; })}</div>
+        <div className="model-note"><span className="info-circle">i</span><p>배분액과 운영 범위를 비교하는 도구입니다. 사용자 배분안의 매출·ROAS는 아직 예측하지 않습니다. <Link href="/methodology/">모델 정보 ↗</Link></p></div>
+      </section>
     </div>
-    <div role="status" className={`rounded-xl border p-4 text-sm leading-7 ${result.ready ? "border-teal-200 bg-teal-50 text-teal-900" : "border-amber-200 bg-amber-50 text-amber-950"}`}>
-      <p className="font-semibold">{result.ready ? "예산 입력·비중 합계·운영 제약 충족" : "배분안 수정 필요"}</p>
-      {result.sumUnits !== null && result.sumUnits !== 10000 ? <p>{shareText(Math.abs(result.sumUnits - 10000))}%p {result.sumUnits < 10000 ? "부족합니다. 채널 비중을 늘려" : "초과했습니다. 채널 비중을 줄여"} 합계를 100%로 맞추세요.</p> : null}
-      {result.budget.error || result.sumUnits === null ? <p>입력란에 표시된 오류를 수정하세요. 잘못된 입력을 0으로 대체하지 않습니다.</p> : null}
-      <p>{result.ready ? "이는 산술 계산과 운영 범위 검사만 통과했다는 뜻입니다. 모델 성과와 외삽 여부를 검증한 결과가 아닙니다." : "채널별 제약 위반과 입력 오류를 확인하세요. 합계가 100%가 아니면 금액은 임시 배분안입니다."}</p>
-    </div>
-
-    <Panel title="S0와 사용자 비중 비교" note="단위 % · 회색은 기존 S0, 청록색은 사용자 입력입니다. 비중 입력이 잘못되면 차트를 보류하고 0으로 표시하지 않습니다.">
-      {result.sumUnits === null ? <p className="text-sm text-slate-600">유효한 채널 비중을 입력하면 비교 차트를 표시합니다.</p> : <div className="h-80 min-w-0" role="img" aria-label="채널별 기존 S0와 사용자 입력 비중 비교. 아래 대체 표에 동일 수치 제공.">
-        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 600, height: 320 }}>
-          <BarChart data={chart} margin={{ top: 10, right: 10, bottom: 15, left: 0 }} accessibilityLayer>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-            <XAxis dataKey="channel" tick={{ fontSize: 11 }} /><YAxis domain={[0, 100]} width={44} tick={{ fontSize: 11 }} unit="%" />
-            <Tooltip formatter={value => `${Number(value).toFixed(2)}%`} /><Legend wrapperStyle={{ fontSize: 12 }} />
-            <Bar dataKey="s0" name="기존 S0" fill="#64748b" maxBarSize={32} isAnimationActive={false} />
-            <Bar dataKey="draft" name="사용자 입력" fill="#0f766e" maxBarSize={32} isAnimationActive={false} />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>}
-      <DataTable caption="비중 차트 대체 표 · 동일 총예산 기준 USD · 변화폭 %p" headings={["채널", "S0 (%)", "사용자 (%)", "변화 (%p)", "S0 금액 (USD)", "배분 금액 (USD)", "증감 (USD)", "운영 범위 (%)", "제약 검증"]} rows={config.channels.map((channel, i) => [channel.id, Number(channel.s0).toFixed(2), result.shares[i].units === null ? "입력 오류" : shareText(result.units[i]), result.shares[i].units === null ? "—" : signedShareText(result.units[i] - parseShare(channel.s0).units!), result.baseline ? usd(result.baseline[i]) : "계산 보류", result.amounts ? usd(result.amounts[i]) : "계산 보류", result.amounts && result.baseline ? signedUsd(result.amounts[i] - result.baseline[i]) : "계산 보류", `${shareText(channel.minUnits)}~${shareText(channel.maxUnits)}`, result.constraints[i].message])} />
-      <p className="mt-4 text-xs leading-6 text-slate-500">센트 단위 표시 금액은 소수 센트 잔여분이 큰 채널부터 1센트씩 배정해 합계를 맞춥니다. 동률이면 DM·SO·VIDTR·VIDDIG·SEM 순서입니다. 비중은 바꾸지 않습니다. 합계 100%에서는 총예산과 정확히 일치하고, 미달·초과 시 실제 입력 합계에 해당하는 금액까지만 계산합니다.</p>
-    </Panel>
-
-    <Panel title="모델 예측 기능 · 사용 불가" note="Bayesian trace, 완전한 모델 summary 및 trend 입력 파일이 미확보되어 예측 기능은 비활성화되어 있습니다.">
-      <div className="flex flex-wrap gap-3" role="group" aria-label="비활성 모델 예측 기능" aria-describedby="prediction-unavailable">
-        {["예상 매출 계산", "ROAS 계산", "80% 신용구간 계산"].map(label => <button type="button" key={label} disabled className="min-h-11 cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-4 py-3 text-sm text-slate-500">{label}</button>)}
-      </div>
-      <p id="prediction-unavailable" className="mt-4 text-sm leading-7 text-slate-600">이 도구는 예산 배분 설계 및 제약 검증만 수행합니다. 매출·ROAS·posterior 신용구간을 새로 계산하지 않습니다. M2의 문서 기록 성과는 사용자 배분에 연결하지 않으며, 입력안의 실제 매출 증가나 외삽 안전성을 보장하지 않습니다.</p>
-    </Panel>
+    <div className={"workspace-notice" + (noticeError ? " notice-error" : "")} role="status" aria-live="polite"><span aria-hidden="true">{noticeError ? "!" : "✓"}</span><p>{notice}</p></div>
+    <details className="allocation-details"><summary>채널별 상세 비교 <span>금액 · 비중 · 운영 범위</span></summary><div className="detail-table-scroll" role="region" aria-label="채널별 상세 비교 표" tabIndex={0}><table><caption className="sr-only">기존안과 사용자 배분안 상세 비교 · {currency}</caption><thead><tr>{["채널", "기존 비중", "사용자 비중", "변화 (%p)", "기존 금액", "사용자 금액", "증감액", "증감률", "운영 범위"].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{config.channels.map((c, i) => { const amount = result.amounts?.[i], base = result.baseline?.[i]; return <tr key={c.id}><th scope="row">{c.label ?? c.id}</th><td>{c.s0}%</td><td>{result.shares[i].units === null ? "입력 오류" : shareText(result.units[i]) + "%"}</td><td>{result.shares[i].units === null ? "—" : (result.units[i] / 100 - Number(c.s0)).toFixed(2)}</td><td>{money(base ?? null)}</td><td>{money(amount ?? null)}</td><td>{amount !== undefined && base !== undefined ? signed(amount - base) : "—"}</td><td>{amount !== undefined && base !== undefined ? changePct(amount, base) : "—"}</td><td>{result.constraints[i].valid ? "충족" : result.constraints[i].message}</td></tr>; })}</tbody></table></div><p>금액 입력은 가장 가까운 0.01% 비중으로 변환합니다. 표시 금액은 센트 잔여분이 큰 채널부터 배정하며, 합계 100%에서는 총예산과 센트까지 일치합니다. 기존 금액이 0이면 증감률을 계산하지 않습니다.</p></details>
+    <footer className="simulator-footer"><span>Demo Dataset · 예산 설계용</span><Link href="/eda/">Demo 데이터 상세</Link><Link href="/methodology/">사용 가이드 및 데이터 출처 ↗</Link></footer>
   </div>;
 }

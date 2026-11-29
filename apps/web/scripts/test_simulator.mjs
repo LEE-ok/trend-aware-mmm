@@ -167,13 +167,11 @@ test("client configuration and calculations contain no model outcomes", () => {
   assert.equal(serialized.includes("20.8"), false);
 });
 
-test("static simulator disables all model functions and does not serialize M2 outcomes", () => {
-  const html = readFileSync(new URL("out/simulator/index.html", web), "utf8");
-  for (const name of ["예상 매출 계산", "ROAS 계산", "80% 신용구간 계산"]) {
-    assert.match(html, new RegExp(`<button[^>]*disabled[^>]*>${name}</button>`));
-  }
+test("static simulator exposes working budget tools without serialized model outcomes", () => {
+  const html = readFileSync(new URL("out/simulator/index.html", web), "utf8").replace(/<!--.*?-->/g, "");
+  for (const name of ["예상 매출 계산", "ROAS 계산", "80% 신용구간 계산"]) assert.equal(html.includes(name), false);
   assert.equal(html.includes("+20.8%"), false);
   assert.equal(html.includes("paired_increment"), false);
   assert.equal(html.includes("probability_positive"), false);
-  for (const phrase of ["document_recorded", "99.9%", "0.1%p", "모델 결과가 아닙니다", "제약 검증", "Reset", "13주"]) assert.ok(html.includes(phrase), phrase);
+  for (const phrase of ["Budget Simulator", "Auto Balance", "비중 잠금", "CSV 내보내기", "배분안 저장", "Demo", "예측하지 않습니다", "13주"]) assert.ok(html.includes(phrase), phrase);
 });

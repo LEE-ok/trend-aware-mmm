@@ -60,9 +60,11 @@ class ReleaseReadinessTests(unittest.TestCase):
                       '실제 집행 성과', '국소 최적', 'paired', '99.9%', 'trace']:
             self.assertIn(value, html, value)
         overview = (WEB / 'out/index.html').read_text(encoding='utf-8')
-        self.assertIn('시나리오 원본 산출물 JSON', overview)
-        self.assertIn('모델 원본 산출물이 아닙니다', overview)
-        for route in ['', 'eda']:
+        self.assertIn('Budget Simulator', overview)
+        self.assertIn('예측하지 않습니다', overview)
+        self.assertIn('시나리오 원본 산출물 JSON', html)
+        self.assertIn('모델 원본 산출물이 아닙니다', html)
+        for route in ['eda']:
             self.assertIn('csv_computed', (WEB / 'out' / route / 'index.html').read_text(encoding='utf-8'))
         for disclosure in ['데이터의 실제 생성자', '현재 시장 실적이 아닙니다', '본 프로젝트 전체에 MIT를 적용',
                            'HTML·JS·RSC', '원본 주간 CSV 입력값', '/third-party/mmm-stan-LICENSE.txt']:
