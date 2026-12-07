@@ -15,6 +15,7 @@ from datetime import date
 from decimal import Decimal
 from itertools import islice
 from unicodedata import normalize as unicode_normalize
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -22,6 +23,8 @@ MAX_BODY = 2 * 1024 * 1024
 FIELDS = ("date", "channel", "spend", "clicks", "results", "attributed_revenue")
 MAPPING_FIELDS = (*FIELDS, "campaign")
 SESSION_SECONDS = 8 * 60 * 60
+REMEMBER_SECONDS = 30 * 24 * 60 * 60
+REMEMBER_COOKIE = "budget_studio_remember_v1"
 
 
 COLUMN_ALIASES = {
@@ -192,18 +195,48 @@ def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=2**15, r=8, p=1, maxmem=64 * 1024 * 1024)
 
 
+def remember_cookie(token=""):
+    cookie = SimpleCookie()
+    cookie[REMEMBER_COOKIE] = token
+    cookie[REMEMBER_COOKIE].update({"path": "/", "httponly": True, "samesite": "Strict",
+                                    "max-age": REMEMBER_SECONDS if token else 0})
+    return cookie.output(header="").strip()
+
+
+def revoke_remembered_browser(db, key):
+    if not key:
+        return
+    db.execute("DELETE FROM sessions WHERE token IN (SELECT session FROM remembered_session_links WHERE remembered = ?)", (key,))
+    db.execute("DELETE FROM remembered_session_links WHERE remembered = ?", (key,))
+    db.execute("DELETE FROM remembered_sessions WHERE token = ?", (key,))
+
+
+def issue_session(db, user_id, now, remembered=None):
+    token = secrets.token_urlsafe(32)
+    key = digest_token(token)
+    db.execute("DELETE FROM sessions WHERE expires <= ?", (now,))
+    db.execute("DELETE FROM remembered_session_links WHERE session NOT IN (SELECT token FROM sessions)")
+    db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (key, user_id, now + SESSION_SECONDS))
+    if remembered:
+        db.execute("INSERT INTO remembered_session_links VALUES (?, ?)", (key, remembered))
+    return token
+
+
 class Api(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(10)
 
-    def reply(self, status, payload=None):
+    def reply(self, status, payload=None, *, cookie=None):
         origin = self.headers.get("Origin")
         self.send_response(status)
         if origin in self.server.origins:
             self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Vary", "Origin")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -249,11 +282,40 @@ class Api(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.reply(503, {"error": "저장소를 사용할 수 없습니다. 잠시 후 다시 시도하세요."})
 
+    def remembered_key(self):
+        try:
+            cookie = SimpleCookie(self.headers.get("Cookie", ""))
+            item = cookie.get(REMEMBER_COOKIE)
+            if item and re.fullmatch(r"[a-zA-Z0-9_-]{43}", item.value):
+                return digest_token(item.value)
+        except CookieError:
+            pass
+        return None
+
     def route(self, db, method, path):
         if method == "GET" and path == "/health":
             return self.reply(200, {"ok": True})
+        if method == "POST" and path == "/resume":
+            if self.headers.get("Origin") not in self.server.origins:
+                return self.reply(403, {"error": "허용된 대시보드 주소에서 접속하세요."})
+            key = self.remembered_key()
+            now = int(time.time())
+            session = db.execute("SELECT accounts.id, login FROM remembered_sessions JOIN accounts ON accounts.id = user_id "
+                                 "WHERE token = ? AND expires > ?", (key, now)).fetchone()
+            if not session:
+                revoke_remembered_browser(db, key)
+                db.commit()
+                return self.reply(204, cookie=remember_cookie() if key else None)
+            user_id, login = session
+            token = issue_session(db, user_id, now, key)
+            db.commit()
+            return self.reply(200, {"token": token, "login": login})
         if method == "POST" and path in ("/register", "/login"):
             data = self.body()
+            remember = data.get("remember") is True
+            trusted_origin = self.headers.get("Origin") in self.server.origins
+            if remember and not trusted_origin:
+                return self.reply(403, {"error": "대시보드에서 로그인 유지를 선택하세요."})
             login = str(data.get("login", "")).strip().lower()
             password = data.get("password")
             if not re.fullmatch(r"[a-z0-9_.@-]{3,80}", login) or not isinstance(password, str) or not 12 <= len(password) <= 128:
@@ -278,26 +340,39 @@ class Api(BaseHTTPRequestHandler):
                 if not account or not hmac.compare_digest(hashed, account[2]):
                     return self.reply(401, {"error": "아이디 또는 비밀번호를 확인하세요."})
                 user_id = account[0]
-            token = secrets.token_urlsafe(32)
-            db.execute("DELETE FROM sessions WHERE expires <= ?", (now,))
-            db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (digest_token(token), user_id, now + SESSION_SECONDS))
+            browser_key = self.remembered_key() if trusted_origin else None
+            revoke_remembered_browser(db, browser_key)
+            remembered_token = secrets.token_urlsafe(32) if remember else None
+            remembered_key = digest_token(remembered_token) if remembered_token else None
+            if remembered_key:
+                db.execute("DELETE FROM remembered_sessions WHERE expires <= ?", (now,))
+                db.execute("INSERT INTO remembered_sessions VALUES (?, ?, ?)", (remembered_key, user_id, now + REMEMBER_SECONDS))
+            token = issue_session(db, user_id, now, remembered_key)
             db.commit()
-            return self.reply(200, {"token": token, "login": login})
+            cookie = remember_cookie(remembered_token or "") if trusted_origin else None
+            return self.reply(200, {"token": token, "login": login}, cookie=cookie)
 
         authorization = self.headers.get("Authorization", "")
         token = authorization.removeprefix("Bearer ")
         session_key = digest_token(token)
         session = db.execute("SELECT accounts.id, login FROM sessions JOIN accounts ON accounts.id = user_id "
                              "WHERE token = ? AND expires > ?", (session_key, int(time.time()))).fetchone()
+        if method == "POST" and path == "/logout":
+            trusted_origin = self.headers.get("Origin") in self.server.origins
+            if trusted_origin:
+                revoke_remembered_browser(db, self.remembered_key())
+            if authorization.startswith("Bearer ") and session:
+                linked = db.execute("SELECT remembered FROM remembered_session_links WHERE session = ?", (session_key,)).fetchone()
+                if linked:
+                    revoke_remembered_browser(db, linked[0])
+                db.execute("DELETE FROM sessions WHERE token = ?", (session_key,))
+            db.commit()
+            return self.reply(204, cookie=remember_cookie() if trusted_origin else None)
         if not authorization.startswith("Bearer ") or not session:
             return self.reply(401, {"error": "로그인 후 이용하세요."})
         user_id, login = session
         if method == "GET" and path == "/session":
             return self.reply(200, {"login": login})
-        if method == "POST" and path == "/logout":
-            db.execute("DELETE FROM sessions WHERE token = ?", (session_key,))
-            db.commit()
-            return self.reply(204)
         if method == "GET" and path == "/report":
             return self.reply(200, campaign_workspace(db, user_id, login))
         if method == "POST" and path == "/report/preview":
@@ -335,6 +410,13 @@ def create_server(port, database, origins):
         CREATE TABLE IF NOT EXISTS sessions (
           token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS remembered_sessions (
+          token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS remembered_session_links (
+          session TEXT PRIMARY KEY, remembered TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS remembered_session_links_browser ON remembered_session_links(remembered);
         CREATE TABLE IF NOT EXISTS reports (
           user_id INTEGER PRIMARY KEY REFERENCES accounts(id), summary TEXT NOT NULL
         );

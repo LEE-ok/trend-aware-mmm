@@ -408,3 +408,7 @@ button:disabled, input:disabled { cursor: not-allowed; }
 .start-card h2 { font-size: 21px; font-weight: 750; color: var(--reading-ink); }
 .start-card p { color: var(--reading-muted); font-size: 14px; line-height: 1.65; margin-bottom: 5px; }
 .start-card > div:last-child { margin-top: auto; }
+
+.login-form .login-remember { display: flex; align-items: center; gap: 8px; }
+.login-remember input { width: 16px; height: 16px; accent-color: #2563eb; }
+.login-form #remember-hint { margin: -2px 0 14px; color: #475569; font-size: 12px; line-height: 1.5; }

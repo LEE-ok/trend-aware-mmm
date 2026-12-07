@@ -8,7 +8,7 @@ export type Report = {
 };
 export type Workspace = { login: string; report: Report | null; reports: Report[] };
 export const sessionStorageKey = "budget-studio:campaign-session";
-const api = "http://127.0.0.1:8765";
+const sessionEndpoints = new Set(["/login", "/register", "/resume", "/logout"]);
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -17,7 +17,9 @@ export class ApiError extends Error {
 export async function campaignRequest<T>(path: string, options: { token?: string; body?: object } = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(api + path, {
+    const host = window.location.hostname === "localhost" ? "localhost" : "127.0.0.1";
+    response = await fetch(`http://${host}:8765${path}`, {
+      credentials: sessionEndpoints.has(path) ? "include" : "omit",
       method: options.body ? "POST" : "GET",
       headers: {
         ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),

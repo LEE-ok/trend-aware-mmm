@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -71,20 +72,24 @@ class CampaignApiTest(unittest.TestCase):
     def test_account_isolation_invalid_upload_and_logout(self):
         origin = "http://localhost:3000"
         with tempfile.TemporaryDirectory() as directory:
-            server = create_server(0, Path(directory) / "campaign.sqlite3", [origin])
+            database = Path(directory) / "campaign.sqlite3"
+            server = create_server(0, database, [origin])
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
 
-            def call(method, path, data=None, token=None, request_origin=origin):
+            def call(method, path, data=None, token=None, request_origin=origin, cookie=None, include_cookie=False):
                 connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
                 headers = {"Origin": request_origin, "Content-Type": "application/json"}
                 if token:
                     headers["Authorization"] = f"Bearer {token}"
+                if cookie:
+                    headers["Cookie"] = cookie
                 try:
                     connection.request(method, path, json.dumps(data) if data is not None else None, headers)
                     response = connection.getresponse()
                     body = response.read()
-                    return response.status, json.loads(body) if body else None
+                    result = response.status, json.loads(body) if body else None
+                    return (*result, response.getheader("Set-Cookie")) if include_cookie else result
                 finally:
                     connection.close()
 
@@ -112,6 +117,32 @@ class CampaignApiTest(unittest.TestCase):
                 status, signed_in = call("POST", "/login", {"login": "first", "password": "synthetic-test-only"})
                 self.assertEqual(status, 200)
                 self.assertEqual(call("GET", "/report", token=signed_in["token"])[1]["report"]["name"], "next.csv")
+
+                credentials = {"login": "first", "password": "synthetic-test-only", "remember": True}
+                status, _, cookie_header = call("POST", "/login", credentials, include_cookie=True)
+                self.assertEqual(status, 200)
+                for attribute in ("HttpOnly", "SameSite=Strict", "Max-Age=2592000"):
+                    self.assertIn(attribute, cookie_header)
+                cookie = cookie_header.split(";")[0]
+                self.assertEqual(call("POST", "/resume", {}, cookie=cookie, request_origin="https://unrelated.example")[0], 403)
+                self.assertEqual(call("GET", "/report", cookie=cookie)[0], 401)
+                status, resumed = call("POST", "/resume", {}, cookie=cookie)
+                self.assertEqual(status, 200)
+                self.assertEqual(resumed["login"], "first")
+                self.assertEqual(call("GET", "/report", token=resumed["token"])[1]["report"]["name"], "next.csv")
+                status, _, cleared = call("POST", "/logout", {}, token=resumed["token"], cookie=cookie, include_cookie=True)
+                self.assertEqual(status, 204)
+                self.assertIn("Max-Age=0", cleared)
+                self.assertEqual(call("POST", "/resume", {}, cookie=cookie)[0], 204)
+                self.assertEqual(call("GET", "/report", token=resumed["token"])[0], 401)
+
+                _, _, renewed = call("POST", "/login", credentials, include_cookie=True)
+                second_cookie = renewed.split(";")[0]
+                with sqlite3.connect(database) as connection:
+                    connection.execute("UPDATE remembered_sessions SET expires = 0")
+                self.assertEqual(call("POST", "/resume", {}, cookie=second_cookie)[0], 204)
+                _, _, cleared = call("POST", "/login", {**credentials, "remember": False}, include_cookie=True)
+                self.assertIn("Max-Age=0", cleared)
             finally:
                 server.shutdown()
                 server.server_close()

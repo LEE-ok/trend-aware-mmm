@@ -6,6 +6,7 @@ import { ApiError, campaignRequest, sessionStorageKey } from "@/lib/campaign-api
 
 type Account = { token: string; login: string };
 type WorkspaceSession = Account & { clearSession: () => void };
+const autoLoginDisabledKey = "budget-studio:auto-login-disabled";
 const SessionContext = createContext<WorkspaceSession | null>(null);
 
 export function useWorkspaceSession() {
@@ -21,33 +22,64 @@ export function WorkspaceSessionGate({ children }: { children: ReactNode }) {
   const [register, setRegister] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
+  const [sessionCheck, setSessionCheck] = useState(0);
 
-  const clearSession = useCallback(() => {
+  const resetAccount = useCallback(() => {
     sessionStorage.removeItem(sessionStorageKey);
     setAccount(null);
   }, []);
+
+  const clearSession = useCallback(() => {
+    resetAccount();
+    setChecking(true);
+    setSessionCheck(value => value + 1);
+  }, [resetAccount]);
 
   useEffect(() => {
     let active = true;
     async function restore() {
       try {
+        if (localStorage.getItem(autoLoginDisabledKey)) {
+          if (active) resetAccount();
+          return;
+        }
         const token = sessionStorage.getItem(sessionStorageKey);
-        if (!token) return;
-        const { login } = await campaignRequest<{ login: string }>("/session", { token });
-        if (active) setAccount({ token, login });
-      } catch (error) {
+        if (token) {
+          try {
+            const { login } = await campaignRequest<{ login: string }>("/session", { token });
+            if (active) setAccount({ token, login });
+            return;
+          } catch (error) {
+            if (!(error instanceof ApiError && error.status === 401)) throw error;
+            if (active) resetAccount();
+          }
+        }
         if (!active) return;
-        if (error instanceof ApiError && error.status === 401) {
-          clearSession();
+        const session = await campaignRequest<Account | undefined>("/resume", { body: {} });
+        if (active && session && !localStorage.getItem(autoLoginDisabledKey)) {
+          sessionStorage.setItem(sessionStorageKey, session.token);
+          setMessage("");
+          setAccount(session);
+        } else if (active && token) {
           setMessage("로그인 시간이 만료됐습니다. 다시 로그인하세요.");
-        } else setMessage((error as Error).message);
+        }
+      } catch (error) {
+        if (active) setMessage((error as Error).message);
       } finally {
         if (active) setChecking(false);
       }
     }
     void restore();
     return () => { active = false; };
-  }, [clearSession]);
+  }, [resetAccount, sessionCheck]);
+
+  useEffect(() => {
+    function handleOtherTab(event: StorageEvent) {
+      if (event.key === autoLoginDisabledKey && event.newValue) resetAccount();
+    }
+    window.addEventListener("storage", handleOtherTab);
+    return () => window.removeEventListener("storage", handleOtherTab);
+  }, [resetAccount]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,9 +88,10 @@ export function WorkspaceSessionGate({ children }: { children: ReactNode }) {
     setMessage("");
     try {
       const session = await campaignRequest<Account>(register ? "/register" : "/login", {
-        body: { login: form.get("login"), password: form.get("password") },
+        body: { login: form.get("login"), password: form.get("password"), remember: form.get("remember") === "on" },
       });
       sessionStorage.setItem(sessionStorageKey, session.token);
+      localStorage.removeItem(autoLoginDisabledKey);
       setRegister(false);
       setAccount(session);
     } catch (error) {
@@ -73,7 +106,8 @@ export function WorkspaceSessionGate({ children }: { children: ReactNode }) {
     setBusy(true);
     setMessage("");
     const { token } = account;
-    clearSession();
+    localStorage.setItem(autoLoginDisabledKey, "1");
+    resetAccount();
     try {
       await campaignRequest("/logout", { token, body: {} });
     } catch (error) {
@@ -118,6 +152,11 @@ export function WorkspaceSessionGate({ children }: { children: ReactNode }) {
             <button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"}>{showPassword ? "숨기기" : "보기"}</button>
           </div>
           {register ? <p id="password-hint">비밀번호를 12자 이상 입력하세요.</p> : null}
+          <label className="login-remember">
+            <input name="remember" type="checkbox" disabled={checking || busy} aria-describedby="remember-hint" />
+            이 브라우저에서 로그인 유지
+          </label>
+          <p id="remember-hint">30일 동안 자동 로그인됩니다. 공용 기기에서는 선택을 해제하세요.</p>
           <button className="btn btn-primary login-submit" disabled={checking || busy}>
             {checking ? "로그인 상태 확인 중…" : busy ? "처리 중…" : register ? "계정 만들고 시작하기" : "로그인"}
           </button>
