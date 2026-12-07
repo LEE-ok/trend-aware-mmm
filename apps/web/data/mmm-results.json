@@ -8,15 +8,15 @@
   "sources": [
     {
       "path": "docs/scenario-results.md",
-      "sha256": "d1cd74de8554eb029ceb0ff8a8848e4026609ecc209561e48aab214d9394ab7f"
+      "sha256": "4d55856f46ac0ea80c1bdd194b5098813352e34bcdde198f5c437a3474b85ecb"
     },
     {
       "path": "docs/optimization.md",
-      "sha256": "bad13a825b607a6ece5ee952d7bc52811e3fb6b9b9096b600b5d5de34894b4e8"
+      "sha256": "5fbb100cbd3cf686fd5ffe8e8f6471702586fb9dec561d89141c2c9aec89d40e"
     },
     {
       "path": "docs/scenario.md",
-      "sha256": "2751c57c79cfc8f0322b0d90a97823e7b27c87dd2121dcd186b2449a6871efcb"
+      "sha256": "a86d879a33fabaa6bed951f0d927b42554551d3b412763ef025aad5a1dd7c1ac"
     }
   ],
   "currency": "USD",

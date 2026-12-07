@@ -35,7 +35,7 @@ class RecordedResultsTests(unittest.TestCase):
         self.assertEqual(DATA['validation_scope'], 'document_values_only')
         self.assertFalse(DATA['trace_verified'])
         for source in DATA['sources']:
-            self.assertEqual(source['sha256'], hashlib.sha256((ROOT / source['path']).read_bytes()).hexdigest())
+            self.assertEqual(source['sha256'], hashlib.sha256((ROOT / source['path']).read_bytes().replace(b'\r\n', b'\n')).hexdigest())
         self.assertEqual((DATA['weeks'], DATA['currency'], DATA['amount_unit'], DATA['interval_probability']),
                          (13, 'USD', 'hundred_million_usd', .8))
 
@@ -114,8 +114,12 @@ class RecordedResultsTests(unittest.TestCase):
             self.assertTrue((WEB / 'out' / path / 'index.html').exists(), path)
         for path in ['scenarios', 'optimization']:
             html = (WEB / 'out' / path / 'index.html').read_text(encoding='utf-8')
-            for label in ['document_recorded', '2026-10-12', '억 USD', '80%', '13주', 'trace', '대체 표']:
+            for label in ['문서 기록값', '2026-10-12', '억 USD', '13주', '모델의 계산 과정은 확인하지 못했습니다']:
                 self.assertIn(label, html)
+        # Result charts render client-side behind the login gate, so their disclosures ship in the JS chunks.
+        chunks = ''.join(p.read_text(encoding='utf-8') for p in (WEB / 'out/_next/static/chunks').glob('*.js'))
+        for label in ['모델 추정 범위(80%)', '대체 표']:
+            self.assertIn(label, chunks)
 
 
 if __name__ == '__main__':
