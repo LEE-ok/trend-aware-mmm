@@ -90,12 +90,12 @@ export function BudgetSimulator({ config, isDemo, sourceControls, importPanel }:
       inform("이전 배분안을 가져올 수 없습니다.", true);
     }
   };
-  const save = () => {
+  const save = (asCopy = false) => {
     if (!name.trim()) { inform("배분안 이름을 입력하세요.", true); return; }
     if (!result.amounts) { inform("잘못된 예산·비중을 수정한 뒤 저장하세요.", true); return; }
     try {
       const existing = decodePlans(localStorage.getItem(planKey));
-      const plan: SavedPlan = { version: 1, id: selectedId ?? crypto.randomUUID(), name: name.trim(), datasetId: config.datasetId ?? "", currency, weeks: config.weeks, channelIds: config.channels.map(c => c.id), budget: inputs.budget, shares: [...inputs.shares], locked: [...locked], autoBalance: auto && result.ready, savedAt: new Date().toISOString() };
+      const plan: SavedPlan = { version: 1, id: !asCopy && selectedId ? selectedId : crypto.randomUUID(), name: asCopy ? name.trim().slice(0, 76) + " 복사본" : name.trim(), datasetId: config.datasetId ?? "", currency, weeks: config.weeks, channelIds: config.channels.map(c => c.id), budget: inputs.budget, shares: [...inputs.shares], locked: [...locked], autoBalance: auto && result.ready, savedAt: new Date().toISOString() };
       if (!existing.some(p => p.id === plan.id) && existing.length >= 100) { inform("이 브라우저에는 최대 100개 배분안을 저장할 수 있습니다.", true); return; }
       const next = [plan, ...existing.filter(p => p.id !== plan.id)];
       localStorage.setItem(planKey, JSON.stringify(next));
@@ -127,7 +127,7 @@ export function BudgetSimulator({ config, isDemo, sourceControls, importPanel }:
   const violations = result.constraints.filter(c => !c.valid).length;
   const delta = result.budgetDifference;
   return <div className="budget-workspace">
-    <section className="simulator-heading"><div><h1>광고 예산 설계<span className="demo-badge">{isDemo ? "예시" : "엑셀"}</span></h1><p className="page-subtitle">총예산을 정하고 채널별 광고비를 조정하세요.</p></div><div className="heading-actions"><button type="button" className="btn" onClick={openPlans}>불러오기</button><button type="button" className="btn" onClick={download}>CSV 내보내기 <span aria-hidden="true">↗</span></button><button type="button" className="btn btn-primary" onClick={save}>배분안 저장</button></div></section>
+    <section className="simulator-heading"><div><h1>광고 예산 설계<span className="demo-badge">{isDemo ? "예시" : "엑셀"}</span></h1><p className="page-subtitle">총예산을 정하고 채널별 광고비를 조정하세요.</p></div><div className="heading-actions"><button type="button" className="btn" onClick={openPlans}>불러오기</button><button type="button" className="btn" onClick={download}>CSV 내보내기 <span aria-hidden="true">↗</span></button><button type="button" className="btn btn-primary" onClick={() => save()}>배분안 저장</button>{selectedId ? <button type="button" className="btn" onClick={() => save(true)}>복사본 저장</button> : null}</div></section>
     <div className="budget-source-toolbar">
       <div className="dataset-context">
         <span className="dataset-dot" aria-hidden="true" />
@@ -143,7 +143,7 @@ export function BudgetSimulator({ config, isDemo, sourceControls, importPanel }:
         <input id="plan-name" value={name} maxLength={80} onChange={e => setName(e.target.value)} />
         <span className="save-state">{savedFingerprint && fingerprint === savedFingerprint ? "저장됨" : "저장 전"}</span>
       </div>
-      {isDemo && savedFingerprint && fingerprint === savedFingerprint ? <Link className="text-button" href="/scenarios/">저장한 예산안 비교하기 →</Link> : null}
+      {savedFingerprint && fingerprint === savedFingerprint ? <Link className="text-button" href={`/scenarios/?project=${config.datasetId}`}>저장한 예산안 비교하기 →</Link> : null}
     </div>
     {showPlans ? <section className="saved-plans" aria-label="저장된 배분안"><div className="section-title"><h2>저장된 배분안</h2><button type="button" className="text-button" onClick={() => setShowPlans(false)}>닫기</button></div><p>현재 계정의 배분안은 이 브라우저에 저장됩니다. 다른 기기에서 사용하려면 CSV로 별도 보관하세요.</p>{hasLegacyPlans ? <button type="button" className="btn" onClick={importLegacyPlans}>로그인 전에 저장한 배분안 복사</button> : null}{plans.length ? <ul>{plans.map(plan => <li key={plan.id}><div><strong>{plan.name}</strong><small>{plan.currency} · {plan.weeks}주 · {new Date(plan.savedAt).toLocaleString("ko-KR")}</small></div><button type="button" className="btn" onClick={() => restore(plan)} aria-label={plan.name + " 불러오기"}>불러오기</button></li>)}</ul> : <p>아직 저장한 배분안이 없습니다.</p>}</section> : null}
     <section className="kpi-strip" aria-label="예산 요약"><div><span>총 광고예산 <small>{currency}</small></span><strong>{money(result.budget.cents)}</strong><small>{config.weeks}주 계획 예산</small></div><div><span>배분 금액 <small>{currency}</small></span><strong>{money(result.allocated)}</strong><small>비중 합계 {result.sumUnits === null ? "입력 확인" : shareText(result.sumUnits) + "%"}</small></div><div className={delta !== null && delta !== BigInt(0) ? "kpi-warning" : ""}><span>{delta !== null && delta > BigInt(0) ? "초과 배분" : "미배분 금액"} <small>{currency}</small></span><strong>{money(delta === null ? null : delta < BigInt(0) ? -delta : delta)}</strong><small>{delta === BigInt(0) ? "전체 예산 배분 완료" : "비중 합계와 예산을 확인하세요"}</small></div><div><span>운영 범위</span><strong className={"status-value " + (result.ready ? "status-good" : "status-warning")}>{result.ready ? "검사 통과" : "확인 필요"}</strong><small>{violations ? violations + "개 채널 범위 확인" : "채널별 최소·최대 비중 검사"}</small></div></section>

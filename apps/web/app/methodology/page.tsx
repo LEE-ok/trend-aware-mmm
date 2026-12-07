@@ -21,7 +21,7 @@ export default function MethodologyPage() {
         <li>배분안은 이 브라우저에 저장합니다. 이름을 바꿔 저장해도 불러온 배분안은 갱신됩니다. 별도 배분안은 초기화 후 작성하세요. 저장 공간이 차단되거나 데이터가 손상된 경우 오류를 알립니다. CSV에는 입력·배분·제약 상태만 포함하며 새 매출 예측은 없습니다.</li>
       </ol>
       <p className="mt-4">예산 계산과 운영 범위 검사만 제공하며 사용자 배분안의 예상 매출·ROAS·불확실성은 계산하지 않습니다. 저장한 두 배분안의 예산과 비중은 광고 예산안 비교 화면에서 비교할 수 있습니다. CSV 업로드·신규 최적화·모델 기반 효율과 반응곡선은 후속 개발 대상입니다.</p>
-      <Link href="/" className="mt-3 inline-flex font-semibold text-blue-700 underline">예산 설계로 돌아가기 →</Link>
+      <Link href="/simulator/" className="mt-3 inline-flex font-semibold text-blue-700 underline">예산 설계로 돌아가기 →</Link>
     </section>
     <SourceLabel>모델 결과: 문서 기록값 · 2026-10-12 확정 실행 · 현재 사후 표본 미확보</SourceLabel>
     <div className="grid gap-4 sm:grid-cols-3">

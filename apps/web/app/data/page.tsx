@@ -19,7 +19,7 @@ export default function DataPage() {
         <li>채널별 최소·최대 금액이나 비중이 있으면 같은 행에 추가하세요.</li>
         <li>미리보기에서 인식한 열, 통화, 계획 기간을 확인한 뒤 적용하세요.</li>
       </ul>
-      <p className="mt-3 text-sm text-slate-600">파일은 현재 브라우저에서 처리합니다. 예산 기준은 이 화면에 적용되며 파일을 다시 쓰려면 다시 선택하세요.</p>
+      <p className="mt-3 text-sm text-slate-600">파일은 현재 브라우저에서 처리합니다. 적용한 예산 기준은 계정별로 이 브라우저에 저장됩니다. 광고 예산 설계와 비교 화면에서 다시 선택할 수 있습니다.</p>
       <Link href="/eda/" className="mt-4 inline-block text-sm font-semibold text-teal-800 underline">예시 데이터의 집계와 출처 보기</Link>
     </Panel>
   </div>;

@@ -384,3 +384,27 @@ button:disabled, input:disabled { cursor: not-allowed; }
   .analysis-panel, .metric-card { box-shadow: none; }
   .analysis-table-hint { display: none; }
 }
+
+@media print {
+  body[data-print-budget="personal-budget"] #demo-budget-report,
+  body[data-print-budget="demo-budget"] #my-budget-report {
+    display: none;
+  }
+}
+
+.start-card {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 13px;
+  padding: clamp(18px, 3vw, 30px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+  min-width: 0;
+}
+.start-card-primary { background: #f5f8ff; border-color: #bfdbfe; }
+.start-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: #e0eaff; color: #1e40af; }
+.start-card h2 { font-size: 21px; font-weight: 750; color: var(--reading-ink); }
+.start-card p { color: var(--reading-muted); font-size: 14px; line-height: 1.65; margin-bottom: 5px; }
+.start-card > div:last-child { margin-top: auto; }

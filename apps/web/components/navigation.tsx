@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
 import { navigation, getPage } from "@/lib/navigation";
 const paths: Record<string, string> = {
+  home: "m3 10 9-7 9 7v10h-6v-6H9v6H3Z",
   sliders: "M4 7h16M4 17h16M8 4v6M16 14v6", spark: "m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z",
   layers: "m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5", chart: "M4 3v17h17M8 16v-5M13 16V7M18 16v-8",
   data: "M4 5h16v15H4V5Zm0 5h16M9 5v15M15 5v15", report: "M6 3h9l4 4v14H6V3Zm9 0v5h4M9 12h7M9 16h5", help: "M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3M12 17h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
@@ -11,7 +12,7 @@ const paths: Record<string, string> = {
 export function NavIcon({ name }: { name: string }) { return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] ?? paths.sliders} /></svg>; }
 function Brand() { return <Link href="/" className="brand" aria-label="마케팅 예산 작업실 홈"><span className="brand-mark" aria-hidden="true"><NavIcon name="sliders" /></span><span>마케팅 예산 작업실</span></Link>; }
 const groups = [
-  { label: "예산 계획", links: ["/", "/scenarios", "/optimization"] },
+  { label: "예산 계획", links: ["/", "/simulator", "/scenarios", "/optimization"] },
   { label: "데이터와 성과", links: ["/data", "/campaigns", "/insights", "/reports"] },
   { label: "지원", links: ["/methodology"] },
 ];

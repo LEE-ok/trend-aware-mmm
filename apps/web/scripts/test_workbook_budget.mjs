@@ -50,3 +50,12 @@ test("uses largest remainders to preserve 100 percent for amount-only imports", 
   assert.deepEqual(config.channels.map(c => c.s0), ["33.34", "33.33", "33.33"]);
   assert.deepEqual(evaluateAllocation(config, "3", config.channels.map(c => c.s0)).amounts, [100n, 100n, 100n]);
 });
+
+test("project storage restores imported channel rules and refuses damaged records", async () => {
+  const { decodeBudgetProjects } = await import("../lib/budget-projects.ts");
+  const rows = [["채널", "예산"], ["검색", 3], ["소셜", 7]];
+  const config = { ...importWorkbookBudget(rows, 0, detectMapping(rows[0]), options), datasetId: "excel-" + "a".repeat(64) };
+  const state = { version: 1, activeId: config.datasetId, configs: [config] };
+  assert.deepEqual(JSON.parse(JSON.stringify(decodeBudgetProjects(JSON.stringify(state)))), JSON.parse(JSON.stringify(state)));
+  assert.throws(() => decodeBudgetProjects(JSON.stringify({ ...state, activeId: "missing" })));
+});

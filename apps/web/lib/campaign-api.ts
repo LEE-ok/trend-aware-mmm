@@ -1,12 +1,12 @@
 type Metrics = {
-  spend: number; clicks: number; results: number; revenue: number;
+  spend: number; clicks: number | null; results: number | null; revenue: number | null;
   cpc: number | null; cpr: number | null; roas: number | null;
 };
 export type Report = {
-  name: string; currency: string; resultType: string; start: string; end: string;
+  id: number; name: string; currency: string; resultType: string; start: string; end: string;
   rows: number; total: Metrics; channels: (Metrics & { name: string })[];
 };
-export type Workspace = { login: string; report: Report | null };
+export type Workspace = { login: string; report: Report | null; reports: Report[] };
 export const sessionStorageKey = "budget-studio:campaign-session";
 const api = "http://127.0.0.1:8765";
 

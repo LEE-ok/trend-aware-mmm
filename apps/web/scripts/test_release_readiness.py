@@ -60,7 +60,7 @@ class ReleaseReadinessTests(unittest.TestCase):
                       '실제 집행 성과', '다른 배분이 더 좋은 결과', '예상 매출 차이', '99.9%', '사후 표본']:
             self.assertIn(value, html, value)
         overview = (WEB / 'out/index.html').read_text(encoding='utf-8')
-        self.assertIn('광고 예산 설계', overview)
+        self.assertIn('작업실 홈', overview)
         self.assertIn('작업실 로그인', overview)
         self.assertIn('시나리오 원본 산출물 JSON', html)
         self.assertIn('모델 원본 산출물이 아닙니다', html)

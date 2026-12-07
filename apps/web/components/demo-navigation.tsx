@@ -4,7 +4,7 @@ const steps = [
   { id: "insights", label: "매체 성과", href: "/insights/" },
   { id: "scenarios", label: "예산 이동 비교", href: "/scenarios/#demo-forecast" },
   { id: "optimization", label: "추천 배분", href: "/optimization/" },
-  { id: "reports", label: "예시 보고서", href: "/reports/" },
+  { id: "reports", label: "예시 보고서", href: "/reports/#demo-budget-report" },
 ] as const;
 
 export function DemoNavigation({ current }: { current: (typeof steps)[number]["id"] }) {

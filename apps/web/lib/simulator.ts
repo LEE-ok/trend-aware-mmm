@@ -91,12 +91,12 @@ export const shareText = (units: number) => (units / 100).toFixed(2);
 export const signedShareText = (units: number) => `${units > 0 ? "+" : ""}${shareText(units)}`;
 
 /** Format integer cents without conversion to floating point. */
-export function usd(cents: bigint): string {
+export function usd(cents: bigint, currency = "USD"): string {
   const magnitude = cents < ZERO ? -cents : cents;
   const whole = (magnitude / HUNDRED).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${cents < ZERO ? "-" : ""}${whole}.${(magnitude % HUNDRED).toString().padStart(2, "0")} USD`;
+  return `${cents < ZERO ? "-" : ""}${whole}.${(magnitude % HUNDRED).toString().padStart(2, "0")} ${currency}`;
 }
-export const signedUsd = (cents: bigint) => `${cents > ZERO ? "+" : ""}${usd(cents)}`;
+export const signedUsd = (cents: bigint, currency = "USD") => `${cents > ZERO ? "+" : ""}${usd(cents, currency)}`;
 
 /**
  * Largest remainder to cents. The target is budget * actual share sum, NOT

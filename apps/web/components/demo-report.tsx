@@ -23,7 +23,7 @@ export function DemoReport() {
           url.searchParams.set("plan", id);
           window.history.replaceState(null, "", url);
         }} />
-      <PrintReportButton />
+      <PrintReportButton section="demo-budget" />
     </div>
     <p className="mb-4 text-sm text-slate-600">
       {modelLabel(plan.label)} · 과거 집계 기간 {periodLabel} · 모델 결과 확정일 {results.run_date} · 13주 계획

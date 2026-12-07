@@ -1,5 +1,6 @@
 export const navigation = [
-  { href: "/", label: "광고 예산 설계", english: "예산 설계", description: "예산 배분을 설계하고 비교합니다.", icon: "sliders", available: true },
+  { href: "/", label: "작업실 홈", english: "시작", description: "내 파일로 시작하거나 예시를 체험합니다.", icon: "home", available: true },
+  { href: "/simulator", label: "광고 예산 설계", english: "예산 설계", description: "예산 배분을 설계하고 비교합니다.", icon: "sliders", available: true },
   { href: "/optimization", label: "예산 최적화", english: "예시 분석", description: "예시의 기존 추천 배분을 확인합니다.", icon: "spark", available: true },
   { href: "/scenarios", label: "광고 예산안 비교", english: "예산안 비교", description: "두 예산안의 총예산과 채널별 지출 변화를 확인합니다.", icon: "layers", available: true },
   { href: "/insights", label: "매체 성과 분석", english: "예시 분석", description: "채널별 지출 비중과 한계 ROAS를 살펴봅니다.", icon: "chart", available: true },
@@ -11,7 +12,6 @@ export const navigation = [
 export type PagePath = (typeof navigation)[number]["href"] | "/simulator" | "/eda" | "/campaigns";
 export function getPage(path: string) {
   const normalized = path === "/" ? path : path.replace(/\/$/, "");
-  if (normalized === "/simulator") return navigation[0];
   if (normalized === "/eda") return { href: "/eda", label: "예시 데이터 상세", english: "데이터", description: "예시 데이터의 분포와 집계를 확인합니다." };
   return navigation.find(page => page.href === normalized);
 }

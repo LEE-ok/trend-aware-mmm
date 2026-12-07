@@ -13,68 +13,175 @@ import time
 from contextlib import closing
 from datetime import date
 from decimal import Decimal
+from itertools import islice
+from unicodedata import normalize as unicode_normalize
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 MAX_BODY = 2 * 1024 * 1024
 FIELDS = ("date", "channel", "spend", "clicks", "results", "attributed_revenue")
+MAPPING_FIELDS = (*FIELDS, "campaign")
 SESSION_SECONDS = 8 * 60 * 60
 
 
-def summarize(csv_text):
-    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")), strict=True)
-    fields = reader.fieldnames or []
-    if len(set(fields)) != len(fields) or not set(FIELDS).issubset(fields):
-        raise ValueError("CSV에 date, channel, spend, clicks, results, attributed_revenue 열이 필요합니다.")
+COLUMN_ALIASES = {
+    "date": ("date", "day", "날짜", "일자", "보고 시작", "보고 시작일", "reporting starts", "start date", "기간 시작"),
+    "channel": ("channel", "platform", "publisher platform", "ad network type", "media", "채널", "채널명", "게시 플랫폼", "광고 네트워크 유형", "매체", "광고 매체"),
+    "spend": ("spend", "cost", "amount spent", "total cost", "광고비", "비용", "지출", "지출 금액"),
+    "campaign": ("campaign id", "campaign", "campaign name", "캠페인 ID", "캠페인", "캠페인 이름", "캠페인명"),
+    "clicks": ("clicks", "link clicks", "클릭", "클릭수", "링크 클릭"),
+    "results": ("results", "conversions", "purchases", "결과", "전환", "전환수", "구매", "구매 수", "all conversions", "모든 전환수"),
+    "attributed_revenue": ("attributed revenue", "conversion value", "purchase conversion value", "conv. value", "전환 가치 합계", "구매 전환 가치", "기여 매출", "광고 기여 매출", "전환 가치"),
+}
+
+
+def detect_mapping(fields):
+    def normalize(value):
+        value = unicode_normalize("NFKC", value).strip()
+        value = re.sub(r"\s*\((?:[A-Z]{3}|원)\)$", "", value)
+        return re.sub(r"[\s_.-]+", "", value.casefold())
+
+    headers = [(name, normalize(name)) for name in fields]
+    suggested = {}
+    for field, aliases in COLUMN_ALIASES.items():
+        accepted = {normalize(alias) for alias in aliases}
+        matches = [name for name, normalized in headers if normalized in accepted]
+        if field == "campaign" and len(matches) > 1:
+            matches = [name for name in matches if normalize(name) in {"campaignid", "캠페인id"}]
+        if len(matches) == 1:
+            suggested[field] = matches[0]
+    return suggested
+
+
+def csv_reader(csv_text):
+    contents = csv_text.lstrip("\ufeff")
+    candidates = []
+    for order, delimiter in enumerate((",", "\t", ";")):
+        rows = csv.reader(io.StringIO(contents), delimiter=delimiter, strict=True)
+        offset = 0
+        try:
+            for fields in islice(rows, 12):
+                if 3 <= len(fields) <= 200 and any(field.strip() for field in fields):
+                    suggested = detect_mapping(fields)
+                    score = (sum(field in suggested for field in FIELDS[:3]), -offset, len(suggested), -order)
+                    candidates.append((score, offset, delimiter))
+                offset = rows.line_num
+        except csv.Error:
+            continue
+    if not candidates:
+        raise ValueError("파일 위쪽에 중복 없이 제목 행을 넣으세요. 날짜, 채널, 광고비 열이 필요합니다.")
+    _, offset, delimiter = max(candidates)
+    stream = io.StringIO(contents)
+    for _ in range(offset):
+        stream.readline()
+    reader = csv.DictReader(stream, delimiter=delimiter, strict=True)
+    fields = reader.fieldnames
+    if not fields or len(set(fields)) != len(fields) or any(not field.strip() or len(field) > 140 for field in fields):
+        raise ValueError(f"{offset + 1}행 · 빈 제목이나 중복된 제목을 정리하세요.")
+    return reader, fields, offset
+
+
+def inspect_csv(csv_text):
+    reader, fields, offset = csv_reader(csv_text)
+    suggested = detect_mapping(fields)
+    sample = []
+    for row in reader:
+        if None in row:
+            raise ValueError(f"{offset + reader.line_num}행 · 제목 행보다 열이 많습니다.")
+        sample.append([str(row.get(field) or "")[:100] for field in fields])
+        if len(sample) == 3:
+            break
+    if not sample:
+        raise ValueError("분석할 캠페인 행이 없습니다.")
+    return {"fields": fields, "mapping": suggested, "sample": sample, "headerRow": offset + 1}
+
+
+def summarize(csv_text, mapping=None, default_channel=None):
+    reader, fields, offset = csv_reader(csv_text)
+    selected = detect_mapping(fields) if mapping is None else mapping
+    if not isinstance(selected, dict) or any(key not in MAPPING_FIELDS or not isinstance(value, str) or value not in fields for key, value in selected.items()):
+        raise ValueError("파일에 있는 열을 분석 항목에 연결하세요.")
+    if len(set(selected.values())) != len(selected) or not {"date", "spend"}.issubset(selected):
+        raise ValueError("날짜와 광고비를 서로 다른 열에 연결하세요.")
+    if "channel" not in selected:
+        default_channel = default_channel.strip() if isinstance(default_channel, str) else ""
+        if not 1 <= len(default_channel) <= 80:
+            raise ValueError("채널 열을 연결하거나 파일 전체에 적용할 채널 이름을 입력하세요.")
     channels = {}
     dates = set()
     seen = set()
 
     def number(raw, money):
         pattern = r"[0-9]{1,12}(?:\.[0-9]{1,2})?" if money else r"[0-9]{1,12}"
-        if not re.fullmatch(pattern, (raw or "").strip()):
+        text = unicode_normalize("NFKC", raw or "").strip()
+        if re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?", text):
+            text = text.replace(",", "")
+        if not re.fullmatch(pattern, text):
             raise ValueError("광고비·기여 매출은 0 이상의 숫자, 클릭·결과는 0 이상의 정수여야 합니다.")
-        return int(Decimal(raw.strip()) * (100 if money else 1))
+        return int(Decimal(text) * (100 if money else 1))
 
     for row in reader:
         if len(seen) >= 20000:
             raise ValueError("CSV는 최대 20,000행까지 가져올 수 있습니다.")
         try:
-            day = (row["date"] or "").strip()
-            if date.fromisoformat(day).isoformat() != day:
-                raise ValueError("날짜는 YYYY-MM-DD 형식이어야 합니다.")
-            channel = (row["channel"] or "").strip()
+            day = (row[selected["date"]] or "").strip()
+            try:
+                parts = re.fullmatch(r"([0-9]{4})\s*[-/.]\s*([0-9]{1,2})\s*[-/.]\s*([0-9]{1,2})\.?", day)
+                if not parts:
+                    raise ValueError
+                day = date(*map(int, parts.groups())).isoformat()
+            except ValueError:
+                raise ValueError("날짜는 연도부터 적어 주세요. 예: 2026-12-07.") from None
+            channel = (row[selected["channel"]] or "").strip() if "channel" in selected else default_channel
+            campaign = (row[selected["campaign"]] or "").strip() if "campaign" in selected else ""
             if not 1 <= len(channel) <= 80 or None in row:
                 raise ValueError("채널명이나 CSV 열 개수를 확인하세요.")
-            if (day, channel) in seen:
-                raise ValueError("같은 날짜와 채널이 중복됩니다. 날짜·채널별로 먼저 집계하세요.")
+            if "campaign" in selected and not campaign:
+                raise ValueError("연결한 캠페인 열에 빠진 값이 있습니다.")
+            key = (day, channel, campaign)
+            if key in seen:
+                raise ValueError("같은 날짜·채널·캠페인이 중복됩니다. 캠페인 식별자를 연결하거나 중복 행을 먼저 집계하세요.")
             if channel not in channels and len(channels) >= 100:
                 raise ValueError("채널은 최대 100개까지 지원합니다.")
-            seen.add((day, channel))
+            seen.add(key)
             dates.add(day)
             totals = channels.setdefault(channel, [0, 0, 0, 0])
             for i, field in enumerate(FIELDS[2:]):
-                totals[i] += number(row[field], i in (0, 3))
-                if totals[i] > 10**14:
-                    raise ValueError("항목의 합계가 지원 범위를 초과합니다.")
+                raw = row.get(selected.get(field))
+                if field != "spend" and (raw or "").strip() in ("", "-", "—", "–"):
+                    totals[i] = None
+                    continue
+                value = number(raw, i in (0, 3))
+                if totals[i] is not None:
+                    totals[i] += value
+                    if totals[i] > 10**14:
+                        raise ValueError("항목의 합계가 지원 범위를 초과합니다.")
         except ValueError as exc:
-            raise ValueError(f"{reader.line_num}행 · {exc}") from exc
+            raise ValueError(f"{offset + reader.line_num}행 · {exc}") from exc
     if not seen:
         raise ValueError("분석할 캠페인 행이 없습니다.")
 
     def metrics(totals):
         spend, clicks, results, revenue = totals
         return dict(spend=spend / 100, clicks=clicks, results=results,
-                    revenue=revenue / 100, cpc=spend / 100 / clicks if clicks else None,
+                    revenue=revenue / 100 if revenue is not None else None,
+                    cpc=spend / 100 / clicks if clicks else None,
                     cpr=spend / 100 / results if results else None,
-                    roas=revenue / spend if spend else None)
+                    roas=revenue / spend if spend and revenue is not None else None)
 
+    totals = [sum(values) if None not in values else None for values in zip(*channels.values())]
     return {
         "start": min(dates), "end": max(dates), "rows": len(seen),
-        "total": metrics(map(sum, zip(*channels.values()))),
+        "total": metrics(totals),
         "channels": [{"name": channel, **metrics(values)} for channel, values in
                      sorted(channels.items(), key=lambda pair: (-pair[1][0], pair[0]))],
     }
+
+
+def campaign_workspace(db, user_id, login):
+    rows = db.execute("SELECT id, summary FROM report_history WHERE user_id = ? ORDER BY id DESC LIMIT 50", (user_id,))
+    reports = [{**json.loads(summary), "id": report_id} for report_id, summary in rows]
+    return {"login": login, "report": reports[0] if reports else None, "reports": reports}
 
 
 def digest_token(token):
@@ -192,8 +299,12 @@ class Api(BaseHTTPRequestHandler):
             db.commit()
             return self.reply(204)
         if method == "GET" and path == "/report":
-            row = db.execute("SELECT summary FROM reports WHERE user_id = ?", (user_id,)).fetchone()
-            return self.reply(200, {"login": login, "report": json.loads(row[0]) if row else None})
+            return self.reply(200, campaign_workspace(db, user_id, login))
+        if method == "POST" and path == "/report/preview":
+            raw = self.body().get("csv")
+            if not isinstance(raw, str):
+                raise ValueError("캠페인 CSV 파일을 선택하세요.")
+            return self.reply(200, inspect_csv(raw))
         if method == "POST" and path == "/report":
             data = self.body()
             raw, currency, result_type, name = (data.get(key) for key in ("csv", "currency", "resultType", "name"))
@@ -201,11 +312,13 @@ class Api(BaseHTTPRequestHandler):
                 raise ValueError("파일, 통화, 결과 유형을 확인하세요.")
             if not re.fullmatch(r"[A-Z]{3}", currency) or not (1 <= len(result_type.strip()) <= 40 and 1 <= len(name.strip()) <= 160):
                 raise ValueError("통화 코드, 파일 이름, 결과 유형을 확인하세요.")
-            summary = {**summarize(raw), "currency": currency, "resultType": result_type.strip(), "name": name.strip()}
-            db.execute("INSERT INTO reports VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET summary = excluded.summary",
-                       (user_id, json.dumps(summary)))
+            summary = {**summarize(raw, data.get("mapping"), data.get("defaultChannel")), "currency": currency, "resultType": result_type.strip(), "name": name.strip()}
+            encoded = json.dumps(summary)
+            latest = db.execute("SELECT summary FROM report_history WHERE user_id = ? ORDER BY id DESC LIMIT 1", (user_id,)).fetchone()
+            if not latest or latest[0] != encoded:
+                db.execute("INSERT INTO report_history(user_id, summary) VALUES (?, ?)", (user_id, encoded))
             db.commit()
-            return self.reply(200, {"login": login, "report": summary})
+            return self.reply(200, campaign_workspace(db, user_id, login))
         return self.reply(404, {"error": "요청한 기능을 찾을 수 없습니다."})
 
 
@@ -225,6 +338,13 @@ def create_server(port, database, origins):
         CREATE TABLE IF NOT EXISTS reports (
           user_id INTEGER PRIMARY KEY REFERENCES accounts(id), summary TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS report_history (
+          id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES accounts(id), summary TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS report_history_user ON report_history(user_id, id DESC);
+        INSERT INTO report_history(user_id, summary)
+        SELECT old.user_id, old.summary FROM reports AS old
+        WHERE NOT EXISTS (SELECT 1 FROM report_history WHERE user_id = old.user_id);
         """)
     server = HTTPServer(("127.0.0.1", port), Api)
     server.database, server.origins = database, set(origins)

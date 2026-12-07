@@ -5,7 +5,7 @@ import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 
-from server import create_server, summarize
+from server import create_server, inspect_csv, summarize
 
 CSV = (
     "date,channel,spend,clicks,results,attributed_revenue\n"
@@ -21,6 +21,52 @@ class CampaignApiTest(unittest.TestCase):
         self.assertIsNone(next(row for row in report["channels"] if row["name"] == "Search")["cpr"])
         with self.assertRaisesRegex(ValueError, "중복"):
             summarize(CSV + CSV.splitlines()[1] + "\n")
+
+    def test_preview_aliases_and_partial_metrics(self):
+        raw = "날짜,광고 매체,비용,링크 클릭\n2026-11-01,검색,100,10\n2026-11-02,검색,200,\n"
+        preview = inspect_csv(raw)
+        self.assertEqual(preview["mapping"]["clicks"], "링크 클릭")
+        self.assertEqual(preview["sample"][0][1], "검색")
+        summarized = summarize(raw, preview["mapping"])
+        self.assertEqual(summarized["total"]["spend"], 300)
+        self.assertIsNone(summarized["total"]["cpc"])
+        self.assertIsNone(summarized["total"]["roas"])
+        raw = "날짜,매체,비용\n2026-11-01,검색,-10\n"
+        with self.assertRaisesRegex(ValueError, "2행"):
+            summarize(raw, inspect_csv(raw)["mapping"])
+
+    def test_platform_export_with_preamble_and_thousands_separators(self):
+        raw = ('Google Ads campaign report\r\nDec 1 – Dec 7, 2026\r\n'
+               'Day;Ad network type;Cost (KRW);Clicks;Conversions;Conv. value\r\n'
+               '2026. 12. 7.;Search;1,234.50;1,000;—;2,469\r\n')
+        preview = inspect_csv(raw)
+        self.assertEqual(preview["headerRow"], 3)
+        self.assertEqual(preview["mapping"]["spend"], "Cost (KRW)")
+        report = summarize(raw, preview["mapping"])
+        self.assertEqual(report["start"], "2026-12-07")
+        self.assertEqual(report["total"]["spend"], 1234.5)
+        self.assertEqual(report["total"]["clicks"], 1000)
+        self.assertEqual(report["total"]["roas"], 2)
+        self.assertIsNone(report["total"]["cpr"])
+        duplicate = "title\n날짜,채널,광고비,광고비\n2026-12-07,검색,100,100\n"
+        with self.assertRaisesRegex(ValueError, "2행"):
+            inspect_csv(duplicate)
+
+    def test_single_platform_campaign_rows(self):
+        csv_text = ("Day,Campaign ID,Campaign name,Cost,Clicks\n"
+                    "2026-12-01,111,Brand,120,30\n"
+                    "2026-12-01,222,Brand,180,70\n")
+        preview = inspect_csv(csv_text)
+        self.assertEqual(preview["mapping"]["campaign"], "Campaign ID")
+        self.assertNotIn("channel", preview["mapping"])
+        with self.assertRaisesRegex(ValueError, "채널 이름"):
+            summarize(csv_text, preview["mapping"])
+        report = summarize(csv_text, preview["mapping"], "Google Ads")
+        self.assertEqual(report["channels"][0]["name"], "Google Ads")
+        self.assertEqual(report["total"]["spend"], 300)
+        self.assertEqual(report["total"]["cpc"], 3)
+        with self.assertRaisesRegex(ValueError, "중복"):
+            summarize(csv_text + csv_text.splitlines()[1] + "\n", preview["mapping"], "Google Ads")
 
     def test_account_isolation_invalid_upload_and_logout(self):
         origin = "http://localhost:3000"
@@ -57,11 +103,15 @@ class CampaignApiTest(unittest.TestCase):
                 self.assertIsNone(call("GET", "/report", token=second)[1]["report"])
                 self.assertEqual(call("POST", "/report", {**payload, "csv": "broken"}, first)[0], 400)
                 self.assertEqual(call("GET", "/report", token=first)[1]["report"]["total"]["roas"], 2)
+                self.assertEqual(call("POST", "/report/preview", {"csv": CSV}, first)[0], 200)
+                self.assertEqual(call("POST", "/report", {**payload, "name": "next.csv"}, first)[0], 200)
+                self.assertEqual([row["name"] for row in call("GET", "/report", token=first)[1]["reports"]], ["next.csv", "campaign.csv"])
+                self.assertEqual(call("GET", "/report", token=second)[1]["reports"], [])
                 self.assertEqual(call("POST", "/logout", {}, first)[0], 204)
                 self.assertEqual(call("GET", "/report", token=first)[0], 401)
                 status, signed_in = call("POST", "/login", {"login": "first", "password": "synthetic-test-only"})
                 self.assertEqual(status, 200)
-                self.assertEqual(call("GET", "/report", token=signed_in["token"])[1]["report"]["name"], "campaign.csv")
+                self.assertEqual(call("GET", "/report", token=signed_in["token"])[1]["report"]["name"], "next.csv")
             finally:
                 server.shutdown()
                 server.server_close()

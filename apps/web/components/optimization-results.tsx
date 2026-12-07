@@ -12,14 +12,25 @@ export function OptimizationResults() {
   const [id, setId] = useState(results.default_optimization);
   const plan = results.optimization_plans.find(plan => plan.id === id)!;
   const shares = results.channels.map((channel, i) => ({ channel, baseline: results.s0_shares_pct[i], optimized: plan.shares_pct[i] }));
+  const prioritized = shares.map(row => ({ channel: row.channel, change: row.optimized - row.baseline }))
+    .toSorted((left, right) => right.change - left.change);
+  const biggestIncrease = prioritized[0];
+  const biggestDecrease = prioritized[prioritized.length - 1];
+  const moveAmount = (points: number) => fixed(Math.abs(points) * results.budget_million_usd / 100);
   return <>
     <ModelSelect id="optimization-model" label="최적화안 선택" value={id} onChange={setId} options={results.optimization_plans} />
     <div className="space-y-6" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm font-semibold text-slate-800">{modelLabel(plan.label)} · <Extrapolation active={plan.extrapolation} /></p>
-        <Link href={`/reports/?plan=${plan.id}`} className="btn btn-primary">이 배분안으로 보고서 보기</Link>
+        <Link href={`/reports/?plan=${plan.id}#demo-budget-report`} className="btn btn-primary">이 배분안으로 보고서 보기</Link>
       </div>
       {plan.extrapolation ? <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-950">⚠ 이 배분안의 디지털 영상(VIDDIG) 광고비는 과거 가장 많이 쓴 주의 금액을 넘습니다. 최종 추천안에는 채널별 예산 한도를 적용했습니다.</div> : null}
+      <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm leading-6 text-slate-700">
+        <p className="font-semibold text-slate-900">이 예시에서 가장 크게 바뀌는 광고비</p>
+        <p>{biggestDecrease.channel}에서 약 {moveAmount(biggestDecrease.change)} 백만 USD를 줄이고,
+          {" "}{biggestIncrease.channel}에 약 {moveAmount(biggestIncrease.change)} 백만 USD를 늘립니다.</p>
+        <p className="mt-1 text-xs text-slate-600">Retail Media 예시 모델 추정 · 최근 13주 배분 기준 · 13주 계획</p>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Metric tone="alternative" label="예상 매출 · 13주 합계" value={`${fixed(plan.mean)} 억 USD`} note={`모델 추정 범위(80%) ${interval(plan.interval)} 억 USD`} />
         <Metric label="기존안 대비 예상 매출 차이" value={`${signed(plan.paired_increment, 2)} 억 USD`} note={`모델 추정 범위(80%) ${interval(plan.paired_interval)} 억 USD`} />
