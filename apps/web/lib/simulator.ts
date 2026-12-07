@@ -8,6 +8,8 @@ export type SimulatorChannel = {
   bounded: string;
   minUnits: number;
   maxUnits: number;
+  minAmountCents?: string;
+  maxAmountCents?: string;
 };
 export type SimulatorConfig = {
   datasetId?: string;
@@ -47,8 +49,8 @@ export function parseShare(text: string): { units: number | null; error: string 
 
 export function parseBudget(text: string): { cents: bigint | null; error: string | null } {
   const value = hundredths(text);
-  if (value === null || value <= ZERO) return { cents: null, error: "총 광고예산은 0보다 큰 USD 숫자를 소수 둘째 자리까지 입력하세요." };
-  if (value > BigInt("99999999999999")) return { cents: null, error: "총 광고예산은 999,999,999,999.99 USD 이하여야 합니다." };
+  if (value === null || value <= ZERO) return { cents: null, error: "총 광고예산은 0보다 큰 숫자를 소수 둘째 자리까지 입력하세요." };
+  if (value > BigInt("99999999999999")) return { cents: null, error: "총 광고예산은 999,999,999,999.99 이하여야 합니다." };
   return { cents: value, error: null };
 }
 
@@ -89,12 +91,12 @@ export const shareText = (units: number) => (units / 100).toFixed(2);
 export const signedShareText = (units: number) => `${units > 0 ? "+" : ""}${shareText(units)}`;
 
 /** Format integer cents without conversion to floating point. */
-export function usd(cents: bigint): string {
+export function usd(cents: bigint, currency = "USD"): string {
   const magnitude = cents < ZERO ? -cents : cents;
   const whole = (magnitude / HUNDRED).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${cents < ZERO ? "-" : ""}${whole}.${(magnitude % HUNDRED).toString().padStart(2, "0")} USD`;
+  return `${cents < ZERO ? "-" : ""}${whole}.${(magnitude % HUNDRED).toString().padStart(2, "0")} ${currency}`;
 }
-export const signedUsd = (cents: bigint) => `${cents > ZERO ? "+" : ""}${usd(cents)}`;
+export const signedUsd = (cents: bigint, currency = "USD") => `${cents > ZERO ? "+" : ""}${usd(cents, currency)}`;
 
 /**
  * Largest remainder to cents. The target is budget * actual share sum, NOT
@@ -116,14 +118,29 @@ export function allocateCents(budget: bigint, shares: number[]): bigint[] {
   return allocated;
 }
 
+// Round inward so an eligible allocation also respects absolute budget bounds.
+export function effectiveChannelBounds(channel: SimulatorChannel, budget: bigint | null) {
+  let { minUnits, maxUnits } = channel;
+  if (budget !== null && channel.minAmountCents !== undefined) {
+    const scaled = BigInt(channel.minAmountCents) * DENOMINATOR;
+    minUnits = Math.max(minUnits, Number((scaled + budget - ONE) / budget));
+  }
+  if (budget !== null && channel.maxAmountCents !== undefined) {
+    maxUnits = Math.min(maxUnits, Number(BigInt(channel.maxAmountCents) * DENOMINATOR / budget));
+  }
+  return { ...channel, minUnits, maxUnits };
+}
+
 export function evaluateAllocation(config: SimulatorConfig, budgetInput: string, shareInputs: string[]) {
   const budget = parseBudget(budgetInput);
   const shares = config.channels.map((_, i) => parseShare(shareInputs[i] ?? ""));
   const validShares = shares.every(share => share.units !== null);
   const units = shares.map(share => share.units ?? 0);
   const sumUnits = validShares ? units.reduce((sum, value) => sum + value, 0) : null;
-  const constraints = config.channels.map((channel, i) => {
+  const bounds = config.channels.map(channel => effectiveChannelBounds(channel, budget.cents));
+  const constraints = bounds.map((channel, i) => {
     if (shares[i].units === null) return { valid: false, message: "입력값 확인 필요" };
+    if (channel.minUnits > channel.maxUnits) return { valid: false, message: "현재 총예산에서 채널의 금액·비중 한도를 함께 충족할 수 없습니다." };
     const value = units[i];
     if (value < channel.minUnits) return { valid: false, message: `${channel.id} 최소 ${shareText(channel.minUnits)}% 위반` };
     if (value > channel.maxUnits) return { valid: false, message: `${channel.id} 최대 ${shareText(channel.maxUnits)}% 위반` };
@@ -134,7 +151,7 @@ export function evaluateAllocation(config: SimulatorConfig, budgetInput: string,
   const baseline = budget.cents !== null ? allocateCents(budget.cents, config.channels.map(channel => parseShare(channel.s0).units!)) : null;
   const allocated = amounts ? amounts.reduce((sum, value) => sum + value, ZERO) : null;
   return {
-    budget, shares, units, sumUnits, constraints, amounts, baseline, allocated,
+    budget, shares, units, sumUnits, bounds, constraints, amounts, baseline, allocated,
     budgetDifference: allocated !== null && budget.cents !== null ? allocated - budget.cents : null,
     ready: inputValid && sumUnits === 10000 && constraints.every(result => result.valid),
   };

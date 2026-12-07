@@ -6,7 +6,7 @@ const recordedAllocation = createSimulatorConfig(recorded);
 export const demoDataset: SimulatorConfig = {
   ...recordedAllocation,
   datasetId: "retail-demo-v1",
-  datasetName: "Retail Media Demo",
+  datasetName: "Retail Media 예시",
   currency: "USD",
   channels: recordedAllocation.channels.map((channel, i) => ({
     ...channel,

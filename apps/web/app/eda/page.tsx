@@ -6,8 +6,8 @@ import { dashboard as d, number, percent, periodLabel } from "@/lib/dashboard-da
 export const metadata: Metadata = { title: "탐색적 분석" };
 export default function EdaPage() {
   return <div className="mx-auto max-w-6xl space-y-7">
-    <AnalysisHeading english="EDA" title="탐색적 분석">매출과 광고비의 규모·분포·동시 상관관계를 전체 기간 집계로 살펴봅니다. 개별 주간 관측값이나 날짜별 매출은 공개하지 않습니다.</AnalysisHeading>
-    <SourceLabel>csv_computed · CSV 직접 계산 · {periodLabel} · {d.summary.weeks}주 · USD</SourceLabel>
+    <AnalysisHeading title="탐색적 분석">매출과 광고비의 규모·분포·동시 상관관계를 전체 기간 집계로 살펴봅니다. 개별 주간 관측값이나 날짜별 매출은 공개하지 않습니다.</AnalysisHeading>
+    <SourceLabel>CSV 직접 집계 · {periodLabel} · {d.summary.weeks}주 · USD</SourceLabel>
     <div className="grid gap-4 sm:grid-cols-3">
       <Metric label="주간 매출 평균" value={`${number(d.sales.mean / 1e6, 2)} 백만 USD`} note="전체 209주 평균 · 소수 둘째 자리 반올림" />
       <Metric label="주간 매출 중앙값" value={`${number(d.sales.median / 1e6, 2)} 백만 USD`} note="Q2 · 전체 관측값의 가운데 값" />
@@ -36,7 +36,7 @@ export default function EdaPage() {
     </div>
     <Panel title="채널별 분포 수치표" note="CSV 직접 계산 · USD, 소수 둘째 자리 반올림 · 사분위수는 선형 보간 방식 (n−1 위치 기준)">
       <DataTable caption={`전체 채널 주간 광고비 5수치 요약 · ${periodLabel}`} headings={["채널", "최솟값", "Q1 (25%)", "중앙값", "Q3 (75%)", "최댓값"]} rows={d.channels.map(c => [c.label, ...[c.spend.min, c.spend.q25, c.spend.median, c.spend.q75, c.spend.max].map(v => number(v, 2))])} />
-      <p className="mt-4 text-xs leading-6 text-slate-500">Q1~Q3는 관측값 중앙 50%의 범위입니다. Bayesian credible interval이 아닙니다. 요약 분포는 개별 값의 빈도나 이상치 발생 주차를 보여주지 않습니다.</p>
+      <p className="mt-4 text-xs leading-6 text-slate-500">Q1~Q3는 과거에 기록된 값 가운데 중간 50%가 들어가는 범위입니다. 요약 분포는 개별 값의 빈도나 이상치 발생 주차를 보여주지 않습니다.</p>
     </Panel>
     <section className="rounded-xl border border-dashed border-slate-300 bg-slate-100 p-6" aria-labelledby="weekly-series-title">
       <h2 id="weekly-series-title" className="font-semibold text-slate-700">주간 매출·광고비 시계열 · 비활성화</h2>
