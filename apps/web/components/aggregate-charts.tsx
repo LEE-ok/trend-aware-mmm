@@ -1,15 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { channelColors } from "@/lib/chart-colors";
 import type { Channel, Distribution } from "@/lib/dashboard-data";
 
-const axis = { fontSize: 11, fill: "#64748b" };
+const axis = { fontSize: 12, fill: "#475569" };
 const keys = ["min", "q25", "median", "q75", "max"] as const;
 const labels = ["최솟값", "Q1", "중앙값", "Q3", "최댓값"];
 
 export function SpendChart({ channels }: { channels: Channel[] }) {
-  const data = channels.map(c => ({ name: c.id.replace("mdsp_", "").toUpperCase(), spend: c.spend.total / 1e6 }));
+  const data = channels.map(channel => ({
+    id: channel.id,
+    name: channel.id.replace("mdsp_", "").toUpperCase(),
+    spend: channel.spend.total / 1e6,
+  }));
   return <div className="h-72 min-w-0" role="img" aria-label="5개 채널의 전체 기간 누적 광고비. 단위 백만 USD. 아래 표에 동일 수치 제공.">
     <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 600, height: 288 }}>
       <BarChart data={data} margin={{ top: 10, right: 12, bottom: 26, left: 0 }} accessibilityLayer>
@@ -17,7 +22,9 @@ export function SpendChart({ channels }: { channels: Channel[] }) {
         <XAxis dataKey="name" tick={axis} label={{ value: "광고 채널", position: "bottom", offset: 6, fontSize: 11, fill: "#475569" }} />
         <YAxis tick={axis} width={46} label={{ value: "백만 USD", angle: -90, position: "insideLeft", fontSize: 10, fill: "#475569" }} />
         <Tooltip formatter={v => [`${Number(v).toLocaleString("ko-KR", { maximumFractionDigits: 2 })} 백만 USD`, "누적 광고비"]} />
-        <Bar dataKey="spend" fill="#0f766e" radius={[5, 5, 0, 0]} maxBarSize={54} isAnimationActive={false} />
+        <Bar dataKey="spend" fill="#475569" radius={[5, 5, 0, 0]} maxBarSize={54} isAnimationActive={false}>
+          {data.map(channel => <Cell key={channel.id} fill={channelColors[channel.id] ?? "#475569"} />)}
+        </Bar>
       </BarChart>
     </ResponsiveContainer>
   </div>;

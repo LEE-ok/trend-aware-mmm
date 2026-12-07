@@ -54,18 +54,18 @@ class ReleaseReadinessTests(unittest.TestCase):
 
     def test_methodology_and_provenance_disclosures(self):
         html = (WEB / 'out/methodology/index.html').read_text(encoding='utf-8')
-        for value in ['분석 방법론', 'Adstock', 'Hill Saturation', 'Bayesian posterior', '33.6%', '30.6%',
+        for value in ['분석 방법론', '광고 효과의 이월', '힐 함수와 광고 효과의 포화', '관측자료를 반영한 모델 추정', '33.6%', '30.6%',
                       '40%', '36%', '183 / 26주', '209주', 'S0', 'S1', 'S2', 'S3', 'S4', '2026-10-12',
-                      'csv_computed', 'document_recorded', '16,195,402.79', '4,597.21', '미확인', 'MIT',
-                      '실제 집행 성과', '국소 최적', 'paired', '99.9%', 'trace']:
+                      'CSV 직접 집계', '문서 기록값', '16,195,402.79', '4,597.21', '미확인', 'MIT',
+                      '실제 집행 성과', '다른 배분이 더 좋은 결과', '예상 매출 차이', '99.9%', '사후 표본']:
             self.assertIn(value, html, value)
         overview = (WEB / 'out/index.html').read_text(encoding='utf-8')
-        self.assertIn('Budget Simulator', overview)
-        self.assertIn('예측하지 않습니다', overview)
+        self.assertIn('광고 예산 설계', overview)
+        self.assertIn('작업실 로그인', overview)
         self.assertIn('시나리오 원본 산출물 JSON', html)
         self.assertIn('모델 원본 산출물이 아닙니다', html)
         for route in ['eda']:
-            self.assertIn('csv_computed', (WEB / 'out' / route / 'index.html').read_text(encoding='utf-8'))
+            self.assertIn('CSV 직접 집계', (WEB / 'out' / route / 'index.html').read_text(encoding='utf-8'))
         for disclosure in ['데이터의 실제 생성자', '현재 시장 실적이 아닙니다', '본 프로젝트 전체에 MIT를 적용',
                            'HTML·JS·RSC', '원본 주간 CSV 입력값', '/third-party/mmm-stan-LICENSE.txt']:
             self.assertIn(disclosure, html)

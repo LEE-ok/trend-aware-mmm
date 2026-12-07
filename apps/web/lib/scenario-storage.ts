@@ -1,5 +1,6 @@
 import type { SimulatorConfig } from "./simulator";
 export const STORAGE_KEY = "budget-studio:plans:v1";
+export const accountPlanKey = (login: string) => `${STORAGE_KEY}:account:${login}`;
 export type SavedPlan = {
   version: 1; id: string; name: string; datasetId: string; currency: string; weeks: number;
   channelIds: string[]; budget: string; shares: string[]; locked: boolean[]; autoBalance: boolean; savedAt: string;

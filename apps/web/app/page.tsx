@@ -1,3 +1,3 @@
-import { BudgetSimulator } from "@/components/budget-simulator";
+import { BudgetWorkspace } from "@/components/simulator/budget-workspace";
 import { demoDataset } from "@/lib/demo-dataset";
-export default function HomePage() { return <BudgetSimulator config={demoDataset} />; }
+export default function HomePage() { return <BudgetWorkspace demo={demoDataset} />; }

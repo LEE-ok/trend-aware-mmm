@@ -167,11 +167,13 @@ test("client configuration and calculations contain no model outcomes", () => {
   assert.equal(serialized.includes("20.8"), false);
 });
 
-test("static simulator exposes working budget tools without serialized model outcomes", () => {
+test("static simulator opens at login without serialized model outcomes", () => {
   const html = readFileSync(new URL("out/simulator/index.html", web), "utf8").replace(/<!--.*?-->/g, "");
   for (const name of ["예상 매출 계산", "ROAS 계산", "80% 신용구간 계산"]) assert.equal(html.includes(name), false);
   assert.equal(html.includes("+20.8%"), false);
   assert.equal(html.includes("paired_increment"), false);
   assert.equal(html.includes("probability_positive"), false);
-  for (const phrase of ["Budget Simulator", "Auto Balance", "비중 잠금", "CSV 내보내기", "배분안 저장", "Demo", "예측하지 않습니다", "13주"]) assert.ok(html.includes(phrase), phrase);
+  const visible = html.split("<script>")[0];
+  for (const phrase of ["작업실 로그인", "아이디", "비밀번호", "새 계정 만들기"]) assert.ok(visible.includes(phrase), phrase);
+  for (const phrase of ["자동 배분", "배분안 저장"]) assert.equal(visible.includes(phrase), false, phrase);
 });
