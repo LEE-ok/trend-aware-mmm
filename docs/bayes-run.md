@@ -76,7 +76,26 @@ Posterior 평균 (sd):
 - dm/so/viddig는 여전히 beta sd가 평균과 비슷하다. 이 채널들의 기여는 구간과 함께만 인용.
 - trend gamma 평균 24,057,742 (sd 3,849,802).
 
-## 한계·다음
+## 재샘플링 — 2026-12-07 (점검용, 보고서 수치 대체 아님)
+
+위 확정런과 같은 커맨드로 새 trace를 만들었다(국소최적 점검·하방 위험 최적화용, `docs/optimization.md` 끝 절).
+4코어 컨테이너, 샘플링 기본 1,640초 / trend 1,850초. trend 시계열은 Google Trends에서 다시 받은 값.
+
+| 구분 | 기본 | trend 결합 |
+|---|---|---|
+| test MAPE | 0.336 | 0.300 |
+| test RMSE | 33,456,693 | 30,749,928 |
+| test 방향정확도 | 0.400 | 0.440 |
+| train MAPE | 0.283 | 0.268 |
+| max R-hat | 1.004 | 1.003 |
+| 최소 bulk ESS | 1,157 | 987 |
+| divergence (4000 draws 중) | 5 | 0 |
+
+- 확정런과 posterior 평균이 거의 같다(sem beta 1.37억, vidtr 9,374만, trend sem 8,820만).
+- divergence는 기본 5건(0.125%), trend 0건으로 확정런(0 / 3)과 위치가 바뀌었다. 둘 다 소수이며 R-hat·ESS 기준은 충족.
+- trend test MAPE 0.306 → 0.300의 차이는 trend 시계열 재수집 영향으로 본다. 보고서는 0.306(확정런) 유지.
+
+
 
 - ec50 고정(train 중앙값). alpha/decay posterior sd가 커서 ec50 추정 전환은 후속 과제.
 - trace(`bayes_trace.nc`)는 OneDrive 잠금 회피를 위해 로컬 temp(`%TEMP%/opencode/final_base`, `final_trend`)에 보관.
