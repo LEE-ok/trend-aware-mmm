@@ -159,7 +159,10 @@ def optimize_draws(
         raise ValueError("q must be in (0, 1).")
     params = _params(draws, bundle)
     if objective == "quantile" and pooled:
-        return _optimize_quantile(params, total, weeks, lo, hi, start, step, max_iters, q, offset)
+        # The quantile surface is jagged, so greedy steps from the equal split can stall below the
+        # mean optimum's quantile; starting from the mean optimum means the result never does worse.
+        mean_opt, _ = optimize_draws(draws, bundle, total, weeks, bounds, pooled=True, step=step, max_iters=max_iters)
+        return _optimize_quantile(params, total, weeks, lo, hi, mean_opt[0], step, max_iters, q, offset)
     rows = 1 if pooled else len(draws)
     shares = np.tile(start, (rows, 1))
 
