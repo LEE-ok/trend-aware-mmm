@@ -56,13 +56,18 @@ def export():
     shares = {m[0].upper(): float(m[1]) for m in re.findall(r'\| mdsp_(\w+) \| ([\d.]+)% \|', texts[paths[2]])}
     return dict(schema_version='1.0.0', provenance='document_recorded', validation_status='passed',
                 validation_scope='document_values_only', trace_verified=False, run_date='2026-10-12',
-                sources=[dict(path=p, sha256=hashlib.sha256((ROOT / p).read_bytes()).hexdigest()) for p in paths],
+                sources=[dict(path=p, sha256=source_sha256(p)) for p in paths],
                 currency='USD', amount_unit='hundred_million_usd', weeks=13, interval_probability=0.8,
                 budget_million_usd=16.20, channels=['DM', 'SO', 'VIDTR', 'VIDDIG', 'SEM'],
                 s0_shares_pct=[shares[c] for c in ['DM', 'SO', 'VIDTR', 'VIDDIG', 'SEM']],
                 s0_share_source='docs/scenario.md', scenario_source='docs/scenario-results.md',
                 optimization_source='docs/optimization.md', default_scenario_model='trend',
                 default_optimization='trend_bounded', scenario_models=models, optimization_plans=plans)
+
+
+def source_sha256(path):
+    # LF-normalized so Windows (autocrlf) and macOS/Linux checkouts hash the same.
+    return hashlib.sha256((ROOT / path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
 
 
 if __name__ == '__main__':
