@@ -116,10 +116,11 @@ class RecordedResultsTests(unittest.TestCase):
             html = (WEB / 'out' / path / 'index.html').read_text(encoding='utf-8')
             for label in ['문서 기록값', '2026-10-12', '억 USD', '13주', '모델의 계산 과정은 확인하지 못했습니다']:
                 self.assertIn(label, html)
-        # Result charts render client-side behind the login gate, so their disclosures ship in the JS chunks.
-        chunks = ''.join(p.read_text(encoding='utf-8') for p in (WEB / 'out/_next/static/chunks').glob('*.js'))
-        for label in ['모델 추정 범위(80%)', '대체 표']:
-            self.assertIn(label, chunks)
+            # Result charts render client-side behind the login gate, so check the JS this page loads.
+            chunks = ''.join((WEB / 'out' / src.lstrip('/')).read_text(encoding='utf-8')
+                             for src in set(re.findall(r'/_next/static/chunks/[\w.-]+\.js', html)))
+            for label in ['모델 추정 범위(80%)', '대체 표']:
+                self.assertTrue(label in chunks, f'{path}: {label} missing from page JS')
 
 
 if __name__ == '__main__':
